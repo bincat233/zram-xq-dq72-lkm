@@ -157,9 +157,11 @@
 
   var MOD = '/data/adb/modules/zram_xq_dq72';
 
-  // 容量档位，与 config.conf 的 zram_size 对应（单位 GB）。
-  // 0 = 系统默认（RAM 的一半），跟随 init.qcom.post_boot.sh 的语义。
-  var SIZES = [0, 2, 4, 6, 8, 12, 16];
+  // 容量档位由 customize.sh 在安装时按本机物理内存算好，写进 config.conf
+  // 的 zram_size_choices（只列 <= RAM 的值）。这里只负责读，不在前端算。
+  // 配置里没有这个键时退回一组保守值。
+  var DEFAULT_SIZES = [0, 2, 4, 6, 8];
+  var SIZES = DEFAULT_SIZES.slice();
 
   var selected = null;      // 选中的算法
   var selSize = null;       // 选中的容量 GB
@@ -253,6 +255,15 @@
     });
   }
 
+  // 系统默认档（zram_size=0）实际会建成 RAM/2，这里按同一算法算出来，
+  // 让"默认"按钮直接标出真实容量，避免用户不知道选了多少。
+  var ramTotalGB = null;
+  function defaultSizeLabel() {
+    if (!ramTotalGB) return '默认';
+    var mb = Math.floor(ramTotalGB * 1024 / 2);
+    return '默认 ' + (mb / 1024).toFixed(1) + 'G';
+  }
+
   // 渲染容量档位。0 显示为"默认"，其余显示为 n GB。
   function renderSizes(current) {
     var box = document.getElementById('sizeChips');
@@ -260,7 +271,7 @@
     SIZES.forEach(function (gb) {
       var el = document.createElement('div');
       el.className = 'chip' + (String(gb) === String(current) ? ' on' : '');
-      el.textContent = (gb === 0) ? '默认' : (gb + ' GB');
+      el.textContent = (gb === 0) ? defaultSizeLabel() : (gb + ' GB');
       el.addEventListener('click', function () {
         selSize = String(gb);
         Array.prototype.forEach.call(box.children, function (c) {
@@ -271,6 +282,15 @@
       });
       box.appendChild(el);
     });
+  }
+
+  // 从 config.conf 的 zram_size_choices 读档位，形如 "0,2,4,6,8,10"
+  function applySizeChoices(raw) {
+    var list = String(raw || '').split(',')
+      .map(function (s) { return s.trim(); })
+      .filter(function (s) { return /^\d+$/.test(s); });
+    if (!list.length) return;
+    SIZES = list.map(function (s) { return Number(s); });
   }
 
   // 把 config.conf 的 key=value 解析成对象
@@ -291,9 +311,14 @@
     var el = document.getElementById('vram');
     if (wantDisabled) { el.textContent = '已关闭'; return; }
     if (selSize === null) { el.textContent = '—'; return; }
-    el.textContent = (String(selSize) === '0')
-      ? '系统默认'
-      : (selSize + ' GB');
+    if (String(selSize) === '0') {
+      // 系统默认 = RAM/2，直接把算出来的值显示出来
+      el.textContent = ramTotalGB
+        ? '系统默认（' + (Math.floor(ramTotalGB * 1024 / 2) / 1024).toFixed(1) + ' GB）'
+        : '系统默认';
+      return;
+    }
+    el.textContent = selSize + ' GB';
   }
 
   // 同步开关与档位的可用状态
@@ -353,8 +378,15 @@
     });
     query('cat /proc/meminfo', function (out) {
       var m = /MemTotal:\s*(\d+)\s*kB/i.exec(out || '');
-      if (m) document.getElementById('ramtotal').textContent =
-        (Number(m[1]) / 1048576).toFixed(1) + ' GB';
+      if (m) {
+        ramTotalGB = Number(m[1]) / 1048576;
+        document.getElementById('ramtotal').textContent =
+          ramTotalGB.toFixed(1) + ' GB';
+        // "默认"档的标签依赖 RAM，meminfo 晚于 config.conf 回来时补刷一次
+        if (document.getElementById('sizeChips').children.length) {
+          renderSizes(selSize);
+        }
+      }
       tick();
     });
     query('cat /sys/block/zram0/mm_stat', function (out) {
@@ -366,6 +398,7 @@
     // 单看属性分不清"关闭"和"设成默认"，所以以配置文件为准。
     query('cat ' + MOD + '/config.conf', function (out) {
       var c = parseConf(out);
+      applySizeChoices(c.zram_size_choices);
       wantDisabled = (c.zram_disabled === '1');
       selSize = (c.zram_size === undefined || c.zram_size === '')
         ? '0' : c.zram_size;

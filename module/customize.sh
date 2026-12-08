@@ -12,20 +12,9 @@ if [ -f "$APK" ]; then
     fi
 fi
 
-# 配置文件：升级时保留用户已有的 config.conf。
-# zip 里带的是 config.conf.example（默认模板），config.conf 本身从不打包，
-# 这样升级解压不会覆盖用户的配置。
-OLD_CONF="/data/adb/modules/zram_xq_dq72/config.conf"
-if [ -f "$OLD_CONF" ]; then
-    cp -f "$OLD_CONF" "$MODPATH/config.conf"
-    ui_print "- 已保留现有配置"
-elif [ -f "$MODPATH/config.conf" ]; then
-    :   # 热安装时 $MODPATH 可能已就位
-else
-    cp -f "$MODPATH/config.conf.example" "$MODPATH/config.conf" \
-        && ui_print "- 已写入默认配置"
-fi
-[ -f "$MODPATH/config.conf" ] || : > "$MODPATH/config.conf"
+# 配置文件：zip 里只有 config.conf.example 模板，安装时生成 config.conf。
+# ksud 会先清空 $MODPATH 再解压，所以重装都以模板为准，改过的值请先自行备份。
+cp -f "$MODPATH/config.conf.example" "$MODPATH/config.conf"
 
 # 请求热安装：ksud 会把 staged 目录移到 /data/adb/modules 覆盖旧版，
 # 并立即执行下面的脚本，不用重启。post-fs-data.sh 仍然等下次开机。

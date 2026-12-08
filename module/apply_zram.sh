@@ -273,8 +273,9 @@ ACTION=apply
 SETS=""
 
 # config.conf 里允许出现的键。--set 只认这些，避免写进垃圾。
-KNOWN_KEYS="comp_algorithm zram_size zram_disabled swappiness min_free_kbytes \
-vfs_cache_pressure dirty_ratio dirty_background_ratio lru_gen min_ttl_ms zram_mem_limit"
+KNOWN_KEYS="comp_algorithm zram_size zram_disabled zram_size_choices swappiness \
+min_free_kbytes vfs_cache_pressure dirty_ratio dirty_background_ratio lru_gen \
+min_ttl_ms zram_mem_limit"
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -345,9 +346,17 @@ if [ -n "$SETS" ]; then
                 echo "ERR:$k 请用 --algo / --size / --disable"
                 exit 1 ;;
         esac
-        # 值只允许字母数字和 . _ - ，其余一律拒绝，避免写坏配置文件
-        case "$v" in
-            *[!0-9A-Za-z_.-]*) echo "ERR:$k 的值含非法字符：$v"; exit 1 ;;
+        # 值只允许字母数字和 . _ - ，其余一律拒绝，避免写坏配置文件。
+        # zram_size_choices 是逗号分隔的列表，额外放行逗号。
+        case "$k" in
+            zram_size_choices)
+                case "$v" in
+                    *[!0-9,]*) echo "ERR:$k 只能包含数字和逗号：$v"; exit 1 ;;
+                esac ;;
+            *)
+                case "$v" in
+                    *[!0-9A-Za-z_.-]*) echo "ERR:$k 的值含非法字符：$v"; exit 1 ;;
+                esac ;;
         esac
     done
 

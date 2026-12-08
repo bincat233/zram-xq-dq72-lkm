@@ -54,14 +54,33 @@
 |---|---|
 | `comp_algorithm` | 压缩算法，默认 `lz4kd` |
 | `zram_size` | 容量，GB。`0` = 系统默认（RAM 的一半）；`2`-`24` 为具体值 |
+| `zram_size_choices` | WebUI 显示的档位，逗号分隔，**只有列出的值可选**。装之前按本机内存手填 |
 | `zram_disabled` | `1` = 关闭虚拟内存 |
 | `swappiness` 等 8 项 | 内核 VM 参数，见文件内注释 |
 
 `zram_size` 和 `zram_disabled` **互相独立**：关闭时 `zram_size` 仍然保留，
 重新打开会恢复这个容量，不用重新指定。
 
-`config.conf` 本身**不打进 zip**，zip 里只有 `config.conf.example` 模板。
-`customize.sh` 在安装时从旧安装目录复制，所以升级不会覆盖用户配置。
+`config.conf` 本身**不打进 zip**，zip 里只有 `config.conf.example` 模板，
+`customize.sh` 在安装时用它生成 `config.conf`。
+
+> ksud 会先清空模块目录再解压，所以**重装会以模板为准**。模块尚未发布，
+> 暂时不做配置保留；改过的值请在重装前自行备份 `config.conf`。
+
+### 档位为什么要手填
+
+zram 的 `disksize` 是虚拟块设备容量，**内核写多大都接受**（实测 32GB 也能写进去）。
+但它压缩后要占真实内存，lz4kd 实测约 2.7x，所以容量超过物理内存时，
+压缩后仍可能把 RAM 撑满触发 OOM。
+
+系统 `init.qcom.post_boot.sh` 自己的上限是 24GB，但那是给大内存机器准备的。
+所以档位按本机内存手填，只在 `zram_size_choices` 里出现的大小可选：
+
+```sh
+zram_size_choices=0,2,4,6,8,10      # 11GB 机型（XQ-DQ72）
+```
+
+`0` 表示系统默认，即 RAM 的一半（本机 5.632GB），UI 上直接显示算出来的值。
 
 ### `apply_zram.sh`
 
