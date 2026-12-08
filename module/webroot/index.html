@@ -37,6 +37,7 @@
          background:var(--accent); color:#fff; margin-top:12px; cursor:pointer; }
   .btn:disabled { opacity:.45; }
   .btn.secondary { background:var(--line); color:var(--text); }
+  .btn.ghost { background:none; border:1px solid var(--line); color:var(--dim); font-size:13px; padding:10px; }
   .kv { display:flex; justify-content:space-between; padding:7px 0; font-size:13px; border-bottom:1px solid var(--line); }
   .kv:last-child { border-bottom:none; }
   .kv span:first-child { color:var(--dim); }
@@ -104,6 +105,7 @@
 <button class="btn" id="apply">保存并重启生效</button>
 <button class="btn secondary" id="applyNow">立即应用（清空 swap）</button>
 <button class="btn secondary" id="reboot">立即重启</button>
+<button class="btn ghost" onclick="location.href='tune.html'">内存调优设置 →</button>
 
 <div class="toast" id="toast"></div>
 
@@ -323,12 +325,14 @@
     exec('/system/bin/sh /data/adb/modules/zram_xq_dq72/apply_algo.sh ' + selected)
       .then(function (r) {
         var out = (r.stdout || '').trim();
-        if (out.indexOf('OK:') === 0) {
+        if (out.indexOf('OK:') === 0 || out.indexOf('OK_FALLBACK:') === 0) {
+          var applied = out.split(':')[1];
+          var fb = out.indexOf('OK_FALLBACK') === 0;
           showOverlay('切换成功', '刷新状态中…');
           loadAll(function () {
             hideOverlay();
             btn.disabled = false;
-            toast('已切换到 ' + out.slice(3));
+            toast(fb ? (selected + ' 不可用，已回退到 ' + applied) : ('已切换到 ' + applied), fb);
           });
         } else {
           hideOverlay();

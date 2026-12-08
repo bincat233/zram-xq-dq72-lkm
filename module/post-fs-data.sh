@@ -21,5 +21,11 @@ if [ -f "$MODDIR/comp_algorithm" ]; then
     [ -n "$v" ] && ALGO="$v"
 fi
 
-# zram 尚未初始化时直接写入，不会影响任何 swap 状态
-echo "$ALGO" > /sys/block/zram0/comp_algorithm 2>/dev/null
+# zram 尚未初始化时直接写入，不会影响任何 swap 状态。
+# 失败时按回退链依次尝试（参考 Scene swap-controller）。
+for a in "$ALGO" lz4kd lz4k lz4k_oplus lz4 zstd lzo-rle lzo; do
+    echo "$a" > /sys/block/zram0/comp_algorithm 2>/dev/null && break
+done
+
+# 应用用户保存的调优参数（tune.conf）
+[ -x "$MODDIR/apply_tune.sh" ] && sh "$MODDIR/apply_tune.sh" 2>/dev/null

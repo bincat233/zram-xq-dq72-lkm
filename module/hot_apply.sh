@@ -34,8 +34,12 @@ if [ "$cur" != "$ALGO" ]; then
     if grep -q zram0 /proc/swaps; then
         log "swap active, deferring algo switch to next boot"
     else
-        echo "$ALGO" > /sys/block/zram0/comp_algorithm 2>>"$LOG"
-        log "switched to $ALGO"
+        for a in "$ALGO" lz4kd lz4k lz4k_oplus lz4 zstd lzo-rle lzo; do
+            if echo "$a" > /sys/block/zram0/comp_algorithm 2>>"$LOG"; then
+                log "switched to $a"
+                break
+            fi
+        done
     fi
 fi
 
