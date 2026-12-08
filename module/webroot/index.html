@@ -85,6 +85,7 @@
   <div class="kv"><span>ZRAM 占用</span><span id="zramused">—</span></div>
   <div class="kv"><span>ZRAM 大小</span><span id="size">—</span></div>
   <div id="err"></div>
+  <button class="btn ghost" style="margin-top:10px" onclick="location.href='monitor.html'">内存监控（实时）→</button>
 </div>
 
 <div class="card">
@@ -102,10 +103,9 @@
   </div>
 </div>
 
-<button class="btn" id="apply">保存并重启生效</button>
-<button class="btn secondary" id="applyNow">立即应用（清空 swap）</button>
-<button class="btn secondary" id="reboot">立即重启</button>
-<button class="btn ghost" onclick="location.href='monitor.html'">内存监控（实时）</button>
+<button class="btn" id="applyNow">立即应用</button>
+<button class="btn secondary" id="apply">保存（重启后生效）</button>
+<button class="btn secondary" id="reboot">重启</button>
 <button class="btn ghost" onclick="location.href='tune.html'">内存调优设置 →</button>
 
 <div class="toast" id="toast"></div>
