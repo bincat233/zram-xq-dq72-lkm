@@ -140,3 +140,35 @@ ksu.exec(cmd, JSON.stringify(options), callbackName)
 
 `kernelsu` npm 包的 `exec()` 只是对它的 Promise 封装。WebView 里没有打包器，
 裸 `import { exec } from 'kernelsu'` 无法解析，本项目直接在页面里实现等价封装。
+
+## 免重启更新（Hot Install）
+
+SukiSU-Nova 支持模块热安装（`userspace/ksud/src/hot_install.rs`）：
+安装脚本里请求后，ksud 会把 staged 目录直接覆盖到 `/data/adb/modules/`，
+并立即执行指定脚本，省掉重启。
+
+在 `customize.sh` 里请求：
+
+```sh
+MODULE_HOT_INSTALL_REQUEST=true
+MODULE_HOT_RUN_SCRIPT=hot_apply.sh
+```
+
+本项目用 `hot_apply.sh` 在安装后立刻重新 `insmod` 三个算法模块。
+**算法切换本身仍需谨慎**：安装时系统 zram 通常已初始化并启用了 swap，
+直接写 `comp_algorithm` 会返回 `-EBUSY`，所以 `hot_apply.sh` 只在 swap 未启用时才切，
+否则等下次开机由 `post-fs-data.sh` 处理。
+
+注意 `post-fs-data.sh` 本身仍只在开机时执行——热安装只让模块**文件**和
+`hot_apply.sh` 立即生效。
+
+## 开机流程（为什么不自己碰 swap）
+
+系统的 `/vendor/bin/init.qcom.post_boot.sh` 负责 `swapoff → reset → disksize →
+mkswap → swapon -p 32758`。本模块**不重复这些动作**：
+
+- `post-fs-data.sh` 在 zram 尚未初始化时写好 `comp_algorithm`，系统重建 zram 时沿用
+- `service.sh` 只做兜底检查
+
+早期版本在 `service.sh` 里自己 `swapon -p 32758`，结果 `service.sh` 环境里解析到的是
+BusyBox 的 `swapon`，不认识 `-p`，重试 10 次全失败，导致开机后 swap 未启用。

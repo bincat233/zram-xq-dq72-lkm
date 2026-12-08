@@ -90,7 +90,8 @@ trash-put "$STAGE" 2>/dev/null || true
 mkdir -p "$STAGE/ko"
 cp "$ROOT/module/module.prop" "$ROOT/module/post-fs-data.sh" \
    "$ROOT/module/service.sh" "$ROOT/module/uninstall.sh" \
-   "$ROOT/module/customize.sh" "$ROOT/module/comp_algorithm" "$STAGE/"
+   "$ROOT/module/customize.sh" "$ROOT/module/comp_algorithm" \
+   "$ROOT/module/hot_apply.sh" "$STAGE/"
 chmod 755 "$STAGE"/*.sh
 cp -r "$ROOT/module/webroot" "$STAGE/webroot"
 cp -r "$ROOT/module/apk" "$STAGE/apk"

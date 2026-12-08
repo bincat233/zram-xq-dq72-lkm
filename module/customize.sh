@@ -1,7 +1,8 @@
 #!/system/bin/sh
-# KernelSU 模块安装钩子：装好随附的 Sony Virtual RAM 设置应用。
-# ksud 已把 zip 解到 $MODPATH，这里不再解压。
+# KernelSU 模块安装钩子。
+# ksud 已把 zip 解到 $MODPATH，这里不解压。
 
+# 装好随附的 Sony Virtual RAM 设置应用
 APK="$MODPATH/apk/virtualram.apk"
 if [ -f "$APK" ]; then
     if ! pm list packages 2>/dev/null | grep -q 'jp.co.sony.mc.virtualram'; then
@@ -12,3 +13,8 @@ if [ -f "$APK" ]; then
 fi
 
 [ -f "$MODPATH/comp_algorithm" ] || echo lz4kd > "$MODPATH/comp_algorithm"
+
+# 请求热安装：ksud 会把 staged 目录移到 /data/adb/modules 覆盖旧版，
+# 并立即执行下面的脚本，不用重启。post-fs-data.sh 仍然等下次开机。
+MODULE_HOT_INSTALL_REQUEST=true
+MODULE_HOT_RUN_SCRIPT=hot_apply.sh
