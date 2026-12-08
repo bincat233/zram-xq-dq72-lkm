@@ -108,11 +108,6 @@
 </div>
 
 <div class="card">
-  <div class="label">选择压缩算法（需重启生效）</div>
-  <div id="list"></div>
-</div>
-
-<div class="card">
   <div class="label-row">
     <span class="label">Virtual RAM 大小</span>
     <label class="switch">
@@ -124,9 +119,13 @@
   <div class="chips" id="sizeChips"></div>
   <div class="hint">
     写入 <span class="mono">persist.sys.extramdisksize</span>，系统开机脚本按此重建 zram。
-    <span class="mono">0</span> 表示系统默认（RAM 的一半）。
     关闭后容量会被记住，重新打开时自动恢复。
   </div>
+</div>
+
+<div class="card">
+  <div class="label">选择压缩算法（需重启生效）</div>
+  <div id="list"></div>
 </div>
 
 <button class="btn" id="applyNow">立即应用</button>

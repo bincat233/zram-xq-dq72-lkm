@@ -7,7 +7,7 @@
 #   3. 开机/热安装 : 由 post-fs-data.sh、service.sh 直接读 config.conf，不调用本脚本
 #
 # 设计要点：
-#   - config.conf 是唯一权威。comp_algorithm / tune.conf 两个旧文件已合并进来。
+#   - config.conf 是唯一权威，算法和容量都在这里。
 #   - -1 只是 CLI 动词，解析完立刻变成 zram_disabled=1，绝不写进 config.conf，
 #     也绝不写进 persist.sys.extramdisksize。
 #   - persist.sys.extramdisksize 只投递系统看得懂的值（>=0）。关闭时不动它，
