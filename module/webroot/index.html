@@ -66,7 +66,9 @@
     </button>
   </div>
   <div class="value" id="cur">读取中…</div>
-  <div class="kv"><span>zram 大小</span><span id="size">—</span></div>
+  <div class="kv"><span>总 RAM</span><span id="ramtotal">—</span></div>
+  <div class="kv"><span>ZRAM 占用</span><span id="zramused">—</span></div>
+  <div class="kv"><span>ZRAM 大小</span><span id="size">—</span></div>
   <div id="err"></div>
 </div>
 
@@ -125,6 +127,13 @@
   function fmtGB(b) {
     if (!b) return '—';
     return (b / 1073741824).toFixed(2) + ' GB';
+  }
+
+  // 小于 1GB 用 MB，避免 0.04 GB 这种看不出量级的写法
+  function fmtSize(b) {
+    if (!b) return '0 MB';
+    if (b >= 1073741824) return (b / 1073741824).toFixed(2) + ' GB';
+    return Math.round(b / 1048576) + ' MB';
   }
 
   // Nova 通过 addJavascriptInterface 注入 window.ksu，
@@ -189,28 +198,43 @@
       if (tok.charAt(0) === '[') current = tok.slice(1, -1);
     });
     if (current) document.getElementById('cur').textContent = current;
+    renderOptions(current);
+  }
+
+  // 渲染算法选项列表（按当前算法打勾）
+  function renderOptions(current) {
+    var opts = KNOWN.slice();
+    if (current && !opts.some(function (o) { return o.id === current; })) {
+      opts.unshift({ id: current, name: current, note: '当前使用中' });
+    }
+    renderList(opts, current);
+    selected = current || selected || 'lz4kd';
   }
 
   var refreshing = false;
 
-  function reload() {
-    if (refreshing) return;
-    refreshing = true;
-    document.getElementById('cur').textContent = '读取中…';
-    document.getElementById('size').textContent = '—';
-    document.getElementById('vram').textContent = '—';
-    var btn = document.getElementById('refresh');
-    btn.classList.add('spin');
-    var pending = 3;
+  // 统一加载：可同时用于首次进入与刷新
+  function loadAll(done) {
+    var pending = 5;
     function tick() {
-      if (--pending <= 0) {
-        btn.classList.remove('spin');
-        refreshing = false;
-      }
+      if (--pending <= 0 && done) done();
     }
-    query('cat /sys/block/zram0/comp_algorithm', function (raw) { showCurrent(raw); tick(); });
+    query('cat /sys/block/zram0/comp_algorithm', function (raw) {
+      showCurrent(raw); tick();
+    });
     query('cat /sys/block/zram0/disksize', function (out) {
-      document.getElementById('size').textContent = fmtGB(Number(out) || 0); tick();
+      document.getElementById('size').textContent = fmtSize(Number(out) || 0); tick();
+    });
+    query('cat /proc/meminfo', function (out) {
+      var m = /MemTotal:\s*(\d+)\s*kB/i.exec(out || '');
+      if (m) document.getElementById('ramtotal').textContent =
+        (Number(m[1]) / 1048576).toFixed(1) + ' GB';
+      tick();
+    });
+    query('cat /sys/block/zram0/mm_stat', function (out) {
+      var f = (out || '').trim().split(/\s+/);
+      if (f.length >= 3) document.getElementById('zramused').textContent = fmtSize(Number(f[2]));
+      tick();
     });
     query('getprop persist.sys.extramdisksize', function (out) {
       var v = out.trim();
@@ -219,24 +243,32 @@
     });
   }
 
+  function reload() {
+    if (refreshing) return;
+    refreshing = true;
+    document.getElementById('cur').textContent = '读取中…';
+    document.getElementById('size').textContent = '—';
+    document.getElementById('ramtotal').textContent = '—';
+    document.getElementById('zramused').textContent = '—';
+    document.getElementById('vram').textContent = '—';
+    var btn = document.getElementById('refresh');
+    btn.classList.add('spin');
+    loadAll(function () {
+      btn.classList.remove('spin');
+      refreshing = false;
+    });
+  }
+
   function boot() {
-    // 10 秒后若一项都没加载成功，说明 ksu.exec 通道不可用，给出提示
+    renderOptions('');
+
     setTimeout(function () {
       if (document.getElementById('cur').textContent === '读取中…') {
         showErr('无法读取 zram 状态：ksu.exec 通道不可用');
       }
     }, 10000);
 
-    // 三个查询并发发出，各自独立渲染，不做 Promise.all 聚合
-    query('cat /sys/block/zram0/comp_algorithm', showCurrent);
-    query('cat /sys/block/zram0/disksize', function (out) {
-      document.getElementById('size').textContent = fmtGB(Number(out) || 0);
-    });
-    query('getprop persist.sys.extramdisksize', function (out) {
-      var v = out.trim();
-      document.getElementById('vram').textContent =
-        (v && v !== '0') ? v + ' GB' : '关闭（系统默认）';
-    });
+    loadAll();
   }
 
   document.getElementById('refresh').addEventListener('click', reload);
