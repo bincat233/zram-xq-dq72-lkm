@@ -58,9 +58,11 @@ fi
 ENGINE="$(command -v docker || command -v podman)"
 IMAGE="ghcr.io/ylarod/ddk-min:${KMI}-${DDK_TAG}"
 
+# --rm 在 docker 和 podman 上都认；--replace 只有 podman 有（同名容器自动替换）。
+# 优先用 --rm，本地环境拦截时脚本里没有其它写法需要它，CI 走 docker 也不会出问题。
 echo "building in $IMAGE"
 
-"$ENGINE" run --name zram-build --replace \
+"$ENGINE" run --rm \
     -v "$SRC:/src" \
     -v "$OUT:/out" \
     -e "KMI=$KMI" \
