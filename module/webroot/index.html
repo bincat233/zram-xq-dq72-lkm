@@ -50,6 +50,25 @@
   .mono { font-family:ui-monospace,monospace; }
   #err { display:none; font-size:12px; color:var(--bad); margin-top:8px; word-break:break-all; }
 
+  /* 开关 */
+  .switch { position:relative; display:inline-block; width:44px; height:25px; flex:none; }
+  .switch input { opacity:0; width:0; height:0; }
+  .slider { position:absolute; inset:0; background:var(--line); border-radius:25px;
+            transition:background .18s; cursor:pointer; }
+  .slider::before { content:""; position:absolute; width:19px; height:19px; left:3px; top:3px;
+                    background:#fff; border-radius:50%; transition:transform .18s; }
+  .switch input:checked + .slider { background:var(--accent); }
+  .switch input:checked + .slider::before { transform:translateX(19px); }
+  .switch input:disabled + .slider { opacity:.4; cursor:default; }
+
+  /* 容量档位 */
+  .chips { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
+  .chip { padding:8px 14px; border-radius:9px; background:var(--line); color:var(--dim);
+          font-size:13px; font-family:ui-monospace,monospace; cursor:pointer;
+          border:1px solid transparent; transition:.15s; }
+  .chip.on { background:rgba(91,140,255,.16); color:var(--accent); border-color:var(--accent); }
+  .chips.off { opacity:.4; pointer-events:none; }
+
   .overlay {
     position:fixed; inset:0; background:rgba(10,12,16,.82);
     display:none; flex-direction:column; align-items:center; justify-content:center;
@@ -94,12 +113,19 @@
 </div>
 
 <div class="card">
-  <div class="label">Virtual RAM 大小</div>
+  <div class="label-row">
+    <span class="label">Virtual RAM 大小</span>
+    <label class="switch">
+      <input type="checkbox" id="vramOn">
+      <span class="slider"></span>
+    </label>
+  </div>
   <div class="value" id="vram">—</div>
+  <div class="chips" id="sizeChips"></div>
   <div class="hint">
-    写入 <span class="mono">persist.sys.extramdisksize</span>，由系统开机脚本按此重建 zram。
-    设为 0 表示关闭，使用系统默认（RAM 的一半）。
-    也可用随模块附带的 Sony Virtual RAM 设置应用调整。
+    写入 <span class="mono">persist.sys.extramdisksize</span>，系统开机脚本按此重建 zram。
+    <span class="mono">0</span> 表示系统默认（RAM 的一半）。
+    关闭后容量会被记住，重新打开时自动恢复。
   </div>
 </div>
 
@@ -129,7 +155,15 @@
     { id: 'zstd',       name: 'zstd',       note: '内核自带 · 高压缩率' }
   ];
 
-  var selected = null;
+  var MOD = '/data/adb/modules/zram_xq_dq72';
+
+  // 容量档位，与 config.conf 的 zram_size 对应（单位 GB）。
+  // 0 = 系统默认（RAM 的一半），跟随 init.qcom.post_boot.sh 的语义。
+  var SIZES = [0, 2, 4, 6, 8, 12, 16];
+
+  var selected = null;      // 选中的算法
+  var selSize = null;       // 选中的容量 GB
+  var wantDisabled = false; // 开关状态：true = 关闭虚拟内存
   var cbSeq = 0;
 
   function showOverlay(text, sub) {
@@ -219,6 +253,57 @@
     });
   }
 
+  // 渲染容量档位。0 显示为"默认"，其余显示为 n GB。
+  function renderSizes(current) {
+    var box = document.getElementById('sizeChips');
+    box.innerHTML = '';
+    SIZES.forEach(function (gb) {
+      var el = document.createElement('div');
+      el.className = 'chip' + (String(gb) === String(current) ? ' on' : '');
+      el.textContent = (gb === 0) ? '默认' : (gb + ' GB');
+      el.addEventListener('click', function () {
+        selSize = String(gb);
+        Array.prototype.forEach.call(box.children, function (c) {
+          c.classList.remove('on');
+        });
+        el.classList.add('on');
+        updateVramText();
+      });
+      box.appendChild(el);
+    });
+  }
+
+  // 把 config.conf 的 key=value 解析成对象
+  function parseConf(text) {
+    var o = {};
+    (text || '').split('\n').forEach(function (line) {
+      line = line.replace(/\r$/, '');
+      if (/^\s*#/.test(line) || !/=/.test(line)) return;
+      var i = line.indexOf('=');
+      var k = line.slice(0, i).trim();
+      var v = line.slice(i + 1).trim();
+      if (k) o[k] = v;
+    });
+    return o;
+  }
+
+  function updateVramText() {
+    var el = document.getElementById('vram');
+    if (wantDisabled) { el.textContent = '已关闭'; return; }
+    if (selSize === null) { el.textContent = '—'; return; }
+    el.textContent = (String(selSize) === '0')
+      ? '系统默认'
+      : (selSize + ' GB');
+  }
+
+  // 同步开关与档位的可用状态
+  function syncSwitch() {
+    document.getElementById('vramOn').checked = !wantDisabled;
+    document.getElementById('sizeChips').classList
+      .toggle('off', wantDisabled);
+    updateVramText();
+  }
+
   // 每项数据独立异步加载：谁先回来谁先渲染，互不阻塞。
   // 注意：页面加载后的第一次 ksu.exec 回调会丢（Nova 需初始化 shell 通道），
   // 所以第一次失败的不重试无意义，统一做一次静默重试。
@@ -277,9 +362,15 @@
       if (f.length >= 3) document.getElementById('zramused').textContent = fmtSize(Number(f[2]));
       tick();
     });
-    query('getprop persist.sys.extramdisksize', function (out) {
-      var v = out.trim();
-      document.getElementById('vram').textContent = (v && v !== '0') ? v + ' GB' : '关闭（系统默认）';
+    // 容量和开关读 config.conf：persist.sys.extramdisksize 在关闭时保持不动，
+    // 单看属性分不清"关闭"和"设成默认"，所以以配置文件为准。
+    query('cat ' + MOD + '/config.conf', function (out) {
+      var c = parseConf(out);
+      wantDisabled = (c.zram_disabled === '1');
+      selSize = (c.zram_size === undefined || c.zram_size === '')
+        ? '0' : c.zram_size;
+      renderSizes(selSize);
+      syncSwitch();
       tick();
     });
   }
@@ -317,48 +408,78 @@
 
   document.getElementById('refresh').addEventListener('click', reload);
 
+  document.getElementById('vramOn').addEventListener('change', function () {
+    wantDisabled = !this.checked;
+    syncSwitch();
+  });
+
+  // 拼出 apply_zram.sh 的参数。algo / size / disable 都为 null 表示不改。
+  function buildArgs(algo, size, disable) {
+    var a = '';
+    if (algo) a += ' --algo ' + algo;
+    if (disable === true) a += ' --disable';
+    else if (size !== null && size !== undefined) a += ' --size ' + size;
+    return a;
+  }
+
+  // 立即应用：同时处理算法与容量，脚本内部只会 reset 一次
   document.getElementById('applyNow').addEventListener('click', function () {
     if (!selected) { toast('请先选择算法', true); return; }
-    if (!confirm('立即切换算法会清空当前 swap 数据，\n切换期间可能有少量卡顿。继续？')) return;
+    var what = [];
+    if (selected) what.push('算法 ' + selected);
+    what.push(wantDisabled ? '关闭虚拟内存' :
+      ('容量 ' + (String(selSize) === '0' ? '系统默认' : selSize + ' GB')));
+    if (!confirm('立即应用会清空当前 swap 数据：\n' + what.join('\n') +
+                 '\n\n期间可能卡顿 10～30 秒。继续？')) return;
+
     var btn = this;
     btn.disabled = true;
-    showOverlay('正在切换到 ' + selected, '需要先清空 swap，可能等待 10～30 秒');
-    exec('/system/bin/sh /data/adb/modules/zram_xq_dq72/apply_algo.sh ' + selected)
+    showOverlay('正在应用', '先清空 swap，可能等待 10～30 秒');
+    exec('/system/bin/sh ' + MOD + '/apply_zram.sh' +
+         buildArgs(selected, selSize, wantDisabled) + ' --live')
       .then(function (r) {
         var out = (r.stdout || '').trim();
-        if (out.indexOf('OK:') === 0 || out.indexOf('OK_FALLBACK:') === 0) {
-          var applied = out.split(':')[1];
+        var ok = /^OK(_FALLBACK|_DISABLED|_KEEP)?:/.test(out);
+        if (ok) {
           var fb = out.indexOf('OK_FALLBACK') === 0;
-          showOverlay('切换成功', '刷新状态中…');
+          var applied = out.split(':')[1] || selected;
+          showOverlay('完成', '刷新状态中…');
           loadAll(function () {
             hideOverlay();
             btn.disabled = false;
-            toast(fb ? (selected + ' 不可用，已回退到 ' + applied) : ('已切换到 ' + applied), fb);
+            if (out.indexOf('OK_DISABLED') === 0) toast('虚拟内存已关闭');
+            else if (fb) toast(selected + ' 不可用，已回退到 ' + applied, true);
+            else toast('已应用：' + applied);
           });
         } else {
           hideOverlay();
           btn.disabled = false;
-          toast('切换失败：' + (out || r.stderr || '未知错误'), true);
+          toast('应用失败：' + (out || r.stderr || '未知错误'), true);
         }
       })
       .catch(function (e) {
         hideOverlay();
         btn.disabled = false;
-        toast('切换失败：' + e.message, true);
+        toast('应用失败：' + e.message, true);
       });
   });
 
+  // 保存：只写 config.conf，重启后生效，不动运行中的 zram
   document.getElementById('apply').addEventListener('click', function () {
     if (!selected) { toast('请先选择算法', true); return; }
     var btn = this;
     btn.disabled = true;
     showOverlay('保存中…');
-    exec('echo ' + selected + ' > /data/adb/modules/zram_xq_dq72/comp_algorithm; cat /data/adb/modules/zram_xq_dq72/comp_algorithm')
+    exec('/system/bin/sh ' + MOD + '/apply_zram.sh' +
+         buildArgs(selected, selSize, wantDisabled))
       .then(function (r) {
         hideOverlay();
         btn.disabled = false;
-        if (r.errno === 0) toast('已保存为 ' + selected.trim() + '，重启后生效');
-        else toast('保存失败：' + (r.stderr || r.stdout || '未知错误'), true);
+        if (r.errno === 0 && (r.stdout || '').indexOf('SAVED:') === 0) {
+          toast('已保存，重启后生效');
+        } else {
+          toast('保存失败：' + (r.stderr || r.stdout || '未知错误'), true);
+        }
       })
       .catch(function (e) {
         hideOverlay();

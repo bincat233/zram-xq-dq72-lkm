@@ -37,13 +37,55 @@
 
 ## 模块行为
 
-- **`post-fs-data.sh`**：`insmod` 三个算法模块，把算法注册进 crypto
-- **`service.sh`**：等系统建好 zram 后，把 `comp_algorithm` 切到 `lz4kd`，
-  **zram 大小完全沿用系统默认**（本机实测 6GB）
+- **`post-fs-data.sh`**：`insmod` 三个算法模块（把算法注册进 crypto），按 `config.conf`
+  写 `comp_algorithm`，把 `zram_size` 投递给 `persist.sys.extramdisksize`，再应用内核 VM 参数
+- **`service.sh`**：`zram_disabled=1` 时拆掉系统刚建好的 zram；否则在 swap 未启用时兜底纠正算法
+- **`apply_zram.sh`**：配置与 zram 的**唯一写入入口**，见下
 - **`uninstall.sh`**：`rmmod` 三个模块
 
-切算法必须先 `reset`：zram 已初始化（`disksize != 0`）时写 `comp_algorithm`
-会返回 `-EBUSY`，这是内核的限制，不是权限问题。
+切算法或改大小都必须先 `reset`：zram 已初始化（`disksize != 0`）时写 `comp_algorithm`
+会返回 `-EBUSY`，写 `disksize` 也只对未初始化的设备有效。这是内核的限制，不是权限问题。
+
+## 配置
+
+所有配置集中在模块目录下的 `config.conf`（`key=value`，`#` 开头是注释）：
+
+| 键 | 说明 |
+|---|---|
+| `comp_algorithm` | 压缩算法，默认 `lz4kd` |
+| `zram_size` | 容量，GB。`0` = 系统默认（RAM 的一半）；`2`-`24` 为具体值 |
+| `zram_disabled` | `1` = 关闭虚拟内存 |
+| `swappiness` 等 8 项 | 内核 VM 参数，见文件内注释 |
+
+`zram_size` 和 `zram_disabled` **互相独立**：关闭时 `zram_size` 仍然保留，
+重新打开会恢复这个容量，不用重新指定。
+
+`config.conf` 本身**不打进 zip**，zip 里只有 `config.conf.example` 模板。
+`customize.sh` 在安装时从旧安装目录复制，所以升级不会覆盖用户配置。
+
+### `apply_zram.sh`
+
+```sh
+apply_zram.sh -a lz4k -l            # 只切算法，沿用当前容量，立即生效
+apply_zram.sh -s 8 -l               # 只改容量，立即生效
+apply_zram.sh -a lz4kd -s 8 -l      # 两样一起改，只 reset 一次
+apply_zram.sh -s -1 -l              # 关闭虚拟内存
+apply_zram.sh -e -l                 # 重新打开，恢复之前记下的容量
+apply_zram.sh -s 8                  # 只写配置，重启后生效
+apply_zram.sh -t swappiness=80      # 写任意配置项
+apply_zram.sh --show                # 打印配置与实际状态
+apply_zram.sh --help
+```
+
+`-1` 只存在于命令行：解析后立刻转成 `zram_disabled=1`，**不会写进 `config.conf`**，
+也**不会写进 `persist.sys.extramdisksize`**（系统把 `<=0` 一律当"默认"，写进去会污染语义，
+也会和随模块附带的 Sony Virtual RAM 应用打架）。
+
+### 注意：Android sh 的整数是 32 位
+
+`4096 * 1048576` 会溢出成 `0`，`6442450944` 变成 `-2147483648`。
+所有 MB/GB 到字节的换算都走 `awk`（双精度），容量比较用字符串判断。
+修改这一块时别图省事写回 `$(( ))`。
 
 ## 构建
 
@@ -117,7 +159,7 @@ make -C <内核树> M=$PWD/extra/lz4kd ARCH=arm64 LLVM=1 modules
 | 总 RAM | `/proc/meminfo` 的 `MemTotal` |
 | ZRAM 占用 | `/sys/block/zram0/mm_stat` 第 3 字段 `mem_used_total`（压缩数据 + 元数据 + 分配器开销，即 zram 真正吃掉的物理内存） |
 | ZRAM 大小 | `/sys/block/zram0/disksize`（虚拟块设备容量，swap 看到的值） |
-| Virtual RAM 大小 | `getprop persist.sys.extramdisksize` |
+| Virtual RAM 大小 | `config.conf` 的 `zram_size` / `zram_disabled`（属性 `persist.sys.extramdisksize` 在关闭时保持不动，单看它分不清"关闭"和"设为默认"） |
 
 「ZRAM 占用」与「ZRAM 大小」不是一回事：前者是实际内存消耗，后者是虚拟容量，
 两者之差由压缩比决定。
@@ -167,10 +209,21 @@ MODULE_HOT_INSTALL_REQUEST=true
 MODULE_HOT_RUN_SCRIPT=hot_apply.sh
 ```
 
-本项目用 `hot_apply.sh` 在安装后立刻重新 `insmod` 三个算法模块。
-**算法切换本身仍需谨慎**：安装时系统 zram 通常已初始化并启用了 swap，
-直接写 `comp_algorithm` 会返回 `-EBUSY`，所以 `hot_apply.sh` 只在 swap 未启用时才切，
-否则等下次开机由 `post-fs-data.sh` 处理。
+本项目用 `hot_apply.sh` 在安装后立刻重新 `insmod` 三个算法模块，并在
+`zram_disabled=1` 时拆掉 zram。**算法切换本身仍需谨慎**：安装时系统 zram 通常已初始化
+并启用了 swap，直接写 `comp_algorithm` 会返回 `-EBUSY`，所以 `hot_apply.sh` 只在
+swap 未启用时才切，否则等下次开机由 `post-fs-data.sh` 处理。
+
+### 模块里的 `.sh` 是 644，没有执行位
+
+`ksud` 解压不保留可执行位。这不是问题——**KernelSU 用 `sh` 执行模块脚本**，
+社区里带 WebUI 的模块（bindhosts、specter）也是同样做法，前端统一写
+`sh /data/adb/modules/<id>/xxx.sh`。
+
+所以模块内部调用脚本时：
+- ✅ `sh "$MODDIR/apply_tune.sh"`
+- ❌ `[ -x "$MODDIR/apply_tune.sh" ]`（永远为假）
+- ❌ `"$MODDIR/apply_tune.sh"`（Permission denied）
 
 注意 `post-fs-data.sh` 本身仍只在开机时执行——热安装只让模块**文件**和
 `hot_apply.sh` 立即生效。
@@ -180,8 +233,16 @@ MODULE_HOT_RUN_SCRIPT=hot_apply.sh
 系统的 `/vendor/bin/init.qcom.post_boot.sh` 负责 `swapoff → reset → disksize →
 mkswap → swapon -p 32758`。本模块**不重复这些动作**：
 
-- `post-fs-data.sh` 在 zram 尚未初始化时写好 `comp_algorithm`，系统重建 zram 时沿用
-- `service.sh` 只做兜底检查
+- `post-fs-data.sh` 早于系统脚本，那时 zram 还没初始化（`disksize=0`），
+  直接写好 `comp_algorithm`、把 `zram_size` 投递给 `persist.sys.extramdisksize`，
+  系统随后重建 zram 时会沿用
+- `service.sh` 晚于系统脚本，只做两件事：`zram_disabled=1` 时拆掉系统建好的 zram；
+  算法不符且 swap 未启用时纠正
+
+「关闭虚拟内存」是唯一需要在本模块内绕一圈的状态：`persist.sys.extramdisksize`
+里没有任何值能让系统"不建 zram"（系统把 `<=0` 一律当默认），所以只能让系统照常建、
+再由 `service.sh` 拆掉。索尼自己的 App 也只认这个属性，看不到我们的关闭意图——
+**如果在 App 里改了容量，就会打开虚拟内存**，以 App 的动作为准。
 
 早期版本在 `service.sh` 里自己 `swapon -p 32758`，结果 `service.sh` 环境里解析到的是
 BusyBox 的 `swapon`，不认识 `-p`，重试 10 次全失败，导致开机后 swap 未启用。

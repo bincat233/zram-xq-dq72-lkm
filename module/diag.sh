@@ -22,8 +22,10 @@ LOG="$MODDIR/webroot/diag.log"
     echo "disksize=$(cat /sys/block/zram0/disksize 2>&1)"
     echo "algo=$(cat /sys/block/zram0/comp_algorithm 2>&1)"
     cat /proc/swaps 2>&1
-    echo "--- comp_algorithm 文件:"
-    cat "$MODDIR/comp_algorithm" 2>&1
+    echo "--- config.conf:"
+    cat "$MODDIR/config.conf" 2>&1
+    echo "--- apply_zram.sh --show:"
+    sh "$MODDIR/apply_zram.sh" --show 2>&1
     echo "--- 加载的 ko:"
     cat /proc/modules 2>&1 | grep -E "lz4k|842"
     echo "=== done ==="

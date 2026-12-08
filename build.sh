@@ -85,15 +85,20 @@ done
 '
 
 # --------------------------------------------------------------- 打包 ---
+# 每次都从空目录开始。之前用 trash-put 清理，它失败时旧文件会残留进 zip
+# （曾经把已删除的 comp_algorithm / apply_algo.sh 打进去）。
 STAGE="$WORK/stage"
-trash-put "$STAGE" 2>/dev/null || true
+if [ -d "$STAGE" ]; then
+    mv "$STAGE" "$WORK/stage.old.$$" 2>/dev/null || rm -rf "$STAGE"
+fi
 mkdir -p "$STAGE/ko"
 cp "$ROOT/module/module.prop" "$ROOT/module/post-fs-data.sh" \
    "$ROOT/module/service.sh" "$ROOT/module/uninstall.sh" \
-   "$ROOT/module/customize.sh" "$ROOT/module/comp_algorithm" \
-   "$ROOT/module/hot_apply.sh" "$ROOT/module/apply_algo.sh" \
+   "$ROOT/module/customize.sh" "$ROOT/module/config.conf.example" \
+   "$ROOT/module/hot_apply.sh" "$ROOT/module/apply_zram.sh" \
    "$ROOT/module/apply_tune.sh" "$STAGE/"
 chmod 755 "$STAGE"/*.sh
+chmod 644 "$STAGE/config.conf.example"
 cp -r "$ROOT/module/webroot" "$STAGE/webroot"
 cp -r "$ROOT/module/apk" "$STAGE/apk"
 
@@ -113,6 +118,8 @@ fi
 
 VER="$(sed -n 's/^version=//p' "$ROOT/module/module.prop")"
 ZIP="$OUT/zram-xq-dq72-${VER}-${KMI}.zip"
+# zip 是增量更新：同名 zip 里已删掉的旧文件会残留。必须先删。
+[ -f "$ZIP" ] && rm -f "$ZIP"
 ( cd "$STAGE" && zip -qr1 "$ZIP" . )
 
 echo

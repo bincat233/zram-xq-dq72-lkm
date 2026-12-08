@@ -1,22 +1,61 @@
 #!/system/bin/sh
-# 兜底：如果 post-fs-data 阶段没能写入算法（zram 已初始化导致 -EBUSY），
-# 在这里再试一次。
+# 兜底阶段，在系统 init.qcom.post_boot.sh 之后运行。
 #
-# 不做 swapoff / reset / mkswap / swapon —— 这些全部交给系统的
-# init.qcom.post_boot.sh，重复做只会把系统刚建好的 swap 拆掉。
+# 两件事：
+#   1. zram_disabled=1 时，把系统刚建好的 zram 拆掉（系统看不懂"关闭"，
+#      只会按 persist.sys.extramdisksize 建，所以只能在这里补救）
+#   2. 如果 post-fs-data 阶段没能写入算法（zram 已初始化导致 -EBUSY），再试一次
+#
+# 不做多余的 mkswap/swapon —— 那些交给系统的 init.qcom.post_boot.sh。
 
 MODDIR=${0%/*}
+CONF="$MODDIR/config.conf"
 LOG="$MODDIR/service.log"
 log() { echo "$(date '+%m-%d %H:%M:%S') $*" >> "$LOG"; }
 
-ALGO=lz4kd
-if [ -f "$MODDIR/comp_algorithm" ]; then
-    v=$(cat "$MODDIR/comp_algorithm" 2>/dev/null | tr -d ' \r\n')
-    [ -n "$v" ] && ALGO="$v"
+conf_get() {
+    [ -f "$CONF" ] || return 1
+    sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$CONF" \
+        | tail -n 1 | tr -d ' \r'
+}
+
+if [ -x /system/bin/swapoff ]; then
+    SWAPOFF=/system/bin/swapoff
+else
+    SWAPOFF=/vendor/bin/swapoff
 fi
 
-cur=$(cat /sys/block/zram0/comp_algorithm 2>/dev/null | tr ' ' '\n' | grep '^\[' | tr -d '[]')
-log "start: want=$ALGO have=$cur"
+log "=== service start ==="
+
+# --- 1. 关闭虚拟内存 ---
+if [ "$(conf_get zram_disabled)" = "1" ]; then
+    log "zram_disabled=1, tearing down zram"
+    n=0
+    while [ $n -lt 12 ] && grep -q zram0 /proc/swaps; do
+        out=$($SWAPOFF /dev/block/zram0 2>&1)
+        [ $? -eq 0 ] && { log "swapoff ok (try $((n+1)))"; break; }
+        n=$((n+1))
+        log "swapoff retry $n: $out"
+        sleep 2
+    done
+    if grep -q zram0 /proc/swaps; then
+        log "swapoff FAILED after $n tries, leaving zram alone"
+    else
+        echo 1 > /sys/block/zram0/reset 2>>"$LOG"
+        log "reset done, disksize=$(cat /sys/block/zram0/disksize 2>/dev/null)"
+    fi
+    log "swaps: $(tr '\n' ' ' < /proc/swaps)"
+    log "=== done (disabled) ==="
+    exit 0
+fi
+
+# --- 2. 算法兜底 ---
+ALGO=lz4kd
+v=$(conf_get comp_algorithm)
+[ -n "$v" ] && ALGO="$v"
+
+cur=$(sed -n 's/.*\[\([^]]*\)\].*/\1/p' /sys/block/zram0/comp_algorithm 2>/dev/null)
+log "want=$ALGO have=$cur"
 
 if [ "$cur" = "$ALGO" ]; then
     log "algo already correct, nothing to do"
@@ -34,13 +73,17 @@ fi
 SIZE=$(cat /sys/block/zram0/disksize 2>/dev/null)
 log "rebuilding: size=$SIZE"
 echo 1 > /sys/block/zram0/reset 2>>"$LOG"
-echo "$ALGO" > /sys/block/zram0/comp_algorithm 2>>"$LOG"
+for a in "$ALGO" lz4kd lz4k lz4k_oplus lz4 zstd lzo-rle lzo; do
+    echo "$a" > /sys/block/zram0/comp_algorithm 2>>"$LOG" && break
+done
 [ -n "$SIZE" ] && [ "$SIZE" != "0" ] && echo "$SIZE" > /sys/block/zram0/disksize 2>>"$LOG"
 
 # 重建后 swap 由系统负责；这里只在系统已经不再介入时补一次
 if ! grep -q zram0 /proc/swaps; then
-    mkswap /dev/block/zram0 >>"$LOG" 2>&1
-    swapon /dev/block/zram0 -p 32758 >>"$LOG" 2>&1
+    if [ -x /system/bin/swapon ]; then SWAPON=/system/bin/swapon; MKSWAP=/system/bin/mkswap
+    else SWAPON=/vendor/bin/swapon; MKSWAP=/vendor/bin/mkswap; fi
+    $MKSWAP /dev/block/zram0 >>"$LOG" 2>&1
+    $SWAPON /dev/block/zram0 -p 32758 >>"$LOG" 2>&1
 fi
 
 log "swaps: $(tr '\n' ' ' < /proc/swaps)"

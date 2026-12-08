@@ -147,12 +147,14 @@
       });
     });
 
-    // 载入已保存的默认值
-    exec('cat '+MOD+'/tune.conf 2>/dev/null').then(function(r){
+    // 载入已保存的默认值（与 zram 部分共用 config.conf）
+    exec('cat '+MOD+'/config.conf 2>/dev/null').then(function(r){
       var conf={};
       (r.stdout||'').split('\n').forEach(function(l){
-        var m=l.split('=');
-        if(m.length===2) conf[m[0].trim()]=m[1].trim();
+        l=l.replace(/\r$/,'');
+        if(/^\s*#/.test(l)) return;
+        var i=l.indexOf('=');
+        if(i>0) conf[l.slice(0,i).trim()]=l.slice(i+1).trim();
       });
       Object.keys(conf).forEach(function(k){
         var inp=document.getElementById('in_'+k);
@@ -200,15 +202,23 @@
 
   document.getElementById('saveDefault').addEventListener('click',function(){
     var vals=collect();
-    var lines=vals.filter(function(o){return o.val!==''}).map(function(o){
-      var v=o.it.hex?(o.val==='3'?'1':'0'):o.val;
-      return o.it.key+'='+v;
-    }).join('\\n');
-    exec('printf "%s\\n" "'+lines.replace(/"/g,'\\"')+'" > '+MOD+'/tune.conf')
+    // 只改自己负责的键，其余（comp_algorithm / zram_size / zram_disabled）原样保留。
+    // 拼成 apply_zram.sh -t k=v -t k=v ...，由脚本负责写文件，WebUI 不碰 shell。
+    var args=[];
+    vals.forEach(function(o){
+      if(o.val==='') return;
+      var v= o.it.hex?(o.val==='3'?'1':'0'):o.val;
+      if(!/^[0-9A-Za-z_.-]+$/.test(String(v))) return;
+      args.push('-t '+o.it.key+'='+v);
+    });
+    if(!args.length){toast('没有可保存的值',true);return;}
+    exec('/system/bin/sh '+MOD+'/apply_zram.sh '+args.join(' '))
       .then(function(r){
-        if(r.errno===0) toast('已保存，开机自动应用');
-        else toast('保存失败：'+(r.stderr||''),true);
-      });
+        var out=(r.stdout||'').trim();
+        if(r.errno===0 && out.indexOf('SAVED:')===0) toast('已保存，开机自动应用');
+        else toast('保存失败：'+((out&&out.indexOf('ERR:')===0?out:r.stderr)||'未知'),true);
+      })
+      .catch(function(e){toast('保存失败：'+e.message,true)});
   });
 
   document.getElementById('reset').addEventListener('click',function(){

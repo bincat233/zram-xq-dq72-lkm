@@ -7,3 +7,6 @@ dist/
 modules.order
 Module.symvers
 .*.cmd
+
+# 用户的运行时配置，仓库里只保留模板
+module/config.conf
