@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>内存监控</title>
+<style>
+  :root{--bg:#12141a;--card:#1b1e26;--line:#2a2e39;--text:#e6e8ee;--dim:#8b91a1;
+        --accent:#5b8cff;--ok:#3ecf8e;--bad:#e85c5c;--warn:#e8b931}
+  *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{font-family:-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text);
+       padding:16px;padding-bottom:calc(16px + env(safe-area-inset-bottom));max-width:640px;margin:0 auto;font-size:15px}
+  h1{font-size:17px;font-weight:600;margin-bottom:4px;display:flex;align-items:center;justify-content:space-between}
+  .sub{font-size:12px;color:var(--dim);margin-bottom:16px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px}
+  .card h2{font-size:13px;color:var(--dim);font-weight:500;margin-bottom:10px;letter-spacing:.02em}
+  .kv{display:flex;justify-content:space-between;align-items:baseline;padding:7px 0;
+      border-bottom:1px solid var(--line);font-size:14px}
+  .kv:last-child{border-bottom:none}
+  .kv span:first-child{color:var(--dim);font-size:13px}
+  .kv span:last-child{font-family:ui-monospace,monospace}
+  .big{font-size:22px;font-weight:600}
+  .live{width:8px;height:8px;border-radius:50%;background:var(--ok);display:inline-block;
+        margin-right:6px;animation:pulse 2s ease-in-out infinite}
+  .live.off{background:var(--dim);animation:none}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+  .btn{width:100%;padding:12px;border:1px solid var(--line);border-radius:10px;font-size:14px;
+       background:none;color:var(--text);margin-top:10px;cursor:pointer}
+  .bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden;margin-top:8px}
+  .bar i{display:block;height:100%;background:var(--accent);transition:width .4s}
+  .bar.warn i{background:var(--warn)}
+  .bar.bad i{background:var(--bad)}
+  .toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);
+         background:var(--bad);color:#fff;padding:11px 22px;border-radius:9px;font-size:14px;
+         font-weight:600;display:none;z-index:99;max-width:85%}
+  pre{background:#0d1117;border-radius:8px;padding:10px;font-size:11px;line-height:1.6;
+      max-height:220px;overflow:auto;white-space:pre-wrap;word-break:break-all;color:var(--dim);
+      font-family:ui-monospace,monospace}
+</style>
+</head>
+<body>
+<h1>内存监控 <span><span class="live" id="dot"></span><span id="state" style="font-size:12px;color:var(--dim)">连接中</span></span></h1>
+<div class="sub">每 2 秒自动刷新</div>
+
+<div class="card">
+  <h2>内存</h2>
+  <div class="kv"><span>总 RAM</span><span id="total">—</span></div>
+  <div class="kv"><span>可用</span><span id="avail">—</span></div>
+  <div class="kv"><span>空闲</span><span id="free">—</span></div>
+  <div class="bar" id="memBar"><i style="width:0%"></i></div>
+</div>
+
+<div class="card">
+  <h2>内存压力 PSI（阻塞时间占比）</h2>
+  <div class="kv"><span>some · 10 秒</span><span id="psi10">—</span></div>
+  <div class="kv"><span>some · 60 秒</span><span id="psi60">—</span></div>
+  <div class="kv"><span>full · 10 秒</span><span id="psif10">—</span></div>
+</div>
+
+<div class="card">
+  <h2>ZRAM</h2>
+  <div class="kv"><span>压缩算法</span><span id="algo">—</span></div>
+  <div class="kv"><span>已存数据</span><span id="orig">—</span></div>
+  <div class="kv"><span>压缩后</span><span id="compr">—</span></div>
+  <div class="kv"><span>物理占用</span><span id="used">—</span></div>
+  <div class="kv"><span>压缩比</span><span id="ratio">—</span></div>
+</div>
+
+<div class="card">
+  <h2>最近的击杀记录</h2>
+  <pre id="kills">读取中…</pre>
+</div>
+
+<button class="btn" id="toggle">暂停刷新</button>
+<button class="btn" onclick="location.href='index.html'">← 返回</button>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(function(){
+  'use strict';
+  var CB=0, timer=null, busy=false, paused=false;
+
+  function exec(cmd){
+    return new Promise(function(resolve,reject){
+      if(!window.ksu||typeof window.ksu.exec!=='function'){reject(new Error('ksu 不可用'));return}
+      var n='mc'+(++CB), done=false;
+      var t=setTimeout(function(){if(done)return;done=true;resolve({errno:-2,stdout:'',stderr:'timeout'})},8000);
+      window[n]=function(e,o,s){if(done)return;done=true;clearTimeout(t);
+        try{delete window[n]}catch(x){}
+        resolve({errno:Number(e),stdout:o||'',stderr:s||''})};
+      try{window.ksu.exec(cmd,'{}',n)}catch(e){clearTimeout(t);reject(e)}
+    });
+  }
+
+  function $(id){return document.getElementById(id)}
+  function fmt(kb,unit){
+    var b=kb*1024;
+    if(unit==='mb') return (b/1048576).toFixed(0)+' MB';
+    if(b>=1073741824) return (b/1073741824).toFixed(2)+' GB';
+    return (b/1048576).toFixed(0)+' MB';
+  }
+  function toast(m){var t=$('toast');t.textContent=m;t.style.display='block';
+    clearTimeout(t._h);t._h=setTimeout(function(){t.style.display='none'},2500)}
+
+  function setState(on){
+    $('dot').className = on ? 'live' : 'live off';
+    $('state').textContent = on ? '实时' : (paused ? '已暂停' : '断开');
+  }
+
+  function tick(){
+    if(busy || paused) return;
+    busy = true;
+
+    exec(
+      'echo ---MEM; grep -E "^(MemTotal|MemAvailable|MemFree):" /proc/meminfo;' +
+      'echo ---PSI; cat /proc/pressure/memory;' +
+      'echo ---ALGO; cat /sys/block/zram0/comp_algorithm;' +
+      'echo ---MM; cat /sys/block/zram0/mm_stat;' +
+      'echo ---KILL; logcat -b events -d -t 200 2>/dev/null | grep -i "lmkd.*kill" | tail -8'
+    ).then(function(r){
+      busy = false;
+      var out = r.stdout || '';
+      if(!out){ setState(false); return; }
+      setState(true);
+
+      function block(name){
+        var m = out.match(new RegExp('---' + name + '\\n([\\s\\S]*?)(?=\\n---|$)'));
+        return m ? m[1] : '';
+      }
+
+      // 内存
+      var mem = block('MEM');
+      var mt = /MemTotal:\s*(\d+)/.exec(mem);
+      var ma = /MemAvailable:\s*(\d+)/.exec(mem);
+      var mf = /MemFree:\s*(\d+)/.exec(mem);
+      if(mt && ma){
+        var total = +mt[1], avail = +ma[1];
+        $('total').textContent = fmt(total);
+        $('avail').textContent = fmt(avail);
+        if(mf) $('free').textContent = fmt(+mf[1]);
+        var usedPct = Math.round((1 - avail/total) * 100);
+        var bar = $('memBar');
+        bar.querySelector('i').style.width = usedPct + '%';
+        bar.className = 'bar' + (usedPct > 90 ? ' bad' : usedPct > 75 ? ' warn' : '');
+      }
+
+      // PSI
+      var psi = block('PSI');
+      var some = /^some\s+avg10=([\d.]+)/m.exec(psi);
+      var some60 = /^some\s+avg10=[\d.]+\s+avg60=([\d.]+)/m.exec(psi);
+      var full = /^full\s+avg10=([\d.]+)/m.exec(psi);
+      if(some){
+        $('psi10').textContent = some[1] + ' %';
+        if(some60) $('psi60').textContent = some60[1] + ' %';
+        if(full) $('psif10').textContent = full[1] + ' %';
+      }
+
+      // 算法
+      var algo = block('ALGO').trim();
+      var cur = '';
+      algo.split(/\s+/).forEach(function(t){ if(t.charAt(0)==='[') cur = t.slice(1,-1) });
+      $('algo').textContent = cur || algo || '—';
+
+      // mm_stat
+      var mm = block('MM').trim().split(/\s+/);
+      if(mm.length >= 3){
+        var orig = +mm[0], compr = +mm[1], used = +mm[2];
+        $('orig').textContent = fmt(orig/1024);
+        $('compr').textContent = fmt(compr/1024);
+        $('used').textContent = fmt(used/1024);
+        $('ratio').textContent = compr ? (orig/compr).toFixed(2) + ' ×' : '—';
+      }
+
+      // 击杀记录
+      var kills = block('KILL').trim();
+      $('kills').textContent = kills || '（没有击杀记录，或 logcat 不可读）';
+    }).catch(function(e){
+      busy = false;
+      setState(false);
+      toast('读取失败：' + e.message);
+    });
+  }
+
+  $('toggle').addEventListener('click', function(){
+    paused = !paused;
+    this.textContent = paused ? '继续刷新' : '暂停刷新';
+    if(!paused) tick();
+    setState(!paused && !busy);
+  });
+
+  // 首次等待，避开 Nova 首调丢回调
+  setTimeout(tick, 500);
+  timer = setInterval(tick, 2000);
+})();
+</script>
+</body>
+</html>
