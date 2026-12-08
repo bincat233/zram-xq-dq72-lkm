@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>ZRAM 压缩算法</title>
+<style>
+  :root {
+    --bg:#12141a; --card:#1b1e26; --line:#2a2e39; --text:#e6e8ee;
+    --dim:#8b91a1; --accent:#5b8cff; --ok:#3ecf8e; --bad:#e85c5c;
+  }
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body {
+    font-family:-apple-system,"Segoe UI",Roboto,sans-serif;
+    background:var(--bg); color:var(--text); padding:16px;
+    padding-bottom:calc(16px + env(safe-area-inset-bottom));
+    max-width:640px; margin:0 auto; font-size:15px;
+  }
+  h1 { font-size:17px; font-weight:600; margin-bottom:16px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:12px; }
+  .label { font-size:12px; color:var(--dim); margin-bottom:8px; }
+  .value { font-size:22px; font-weight:600; font-family:ui-monospace,monospace; }
+  .radio-row { display:flex; align-items:center; gap:10px; padding:11px 0; border-bottom:1px solid var(--line); }
+  .radio-row:last-child { border-bottom:none; }
+  .radio-row input { width:18px; height:18px; accent-color:var(--accent); flex:none; }
+  .radio-row label { flex:1; cursor:pointer; }
+  .tag { font-size:11px; color:var(--dim); background:var(--line); padding:2px 7px; border-radius:5px; }
+  .tag.best { color:var(--ok); background:rgba(62,207,142,.12); }
+  .btn { width:100%; padding:13px; border:none; border-radius:10px; font-size:15px; font-weight:600;
+         background:var(--accent); color:#fff; margin-top:12px; cursor:pointer; }
+  .btn:disabled { opacity:.45; }
+  .btn.secondary { background:var(--line); color:var(--text); }
+  .kv { display:flex; justify-content:space-between; padding:7px 0; font-size:13px; border-bottom:1px solid var(--line); }
+  .kv:last-child { border-bottom:none; }
+  .kv span:first-child { color:var(--dim); }
+  .kv span:last-child { font-family:ui-monospace,monospace; }
+  .toast { position:fixed; left:50%; bottom:calc(24px + env(safe-area-inset-bottom));
+           transform:translateX(-50%); background:var(--ok); color:#04140c; padding:11px 22px;
+           border-radius:9px; font-size:14px; font-weight:600; display:none; z-index:99; max-width:85%; }
+  .toast.error { background:var(--bad); color:#fff; }
+  .hint { font-size:12px; color:var(--dim); line-height:1.6; margin-top:10px; }
+  .mono { font-family:ui-monospace,monospace; }
+  #err { display:none; font-size:12px; color:var(--bad); margin-top:8px; word-break:break-all; }
+</style>
+</head>
+<body>
+
+<h1>ZRAM 压缩算法</h1>
+
+<div class="card">
+  <div class="label">当前算法</div>
+  <div class="value" id="cur">读取中…</div>
+  <div class="kv"><span>zram 大小</span><span id="size">—</span></div>
+  <div class="kv"><span>已用 / 总量</span><span id="swap">—</span></div>
+  <div id="err"></div>
+</div>
+
+<div class="card">
+  <div class="label">选择压缩算法（需重启生效）</div>
+  <div id="list"></div>
+</div>
+
+<div class="card">
+  <div class="label">Virtual RAM 大小</div>
+  <div class="value" id="vram">—</div>
+  <div class="hint">
+    写入 <span class="mono">persist.sys.extramdisksize</span>，由系统开机脚本按此重建 zram。
+    设为 0 表示关闭，使用系统默认（RAM 的一半）。
+    也可用随模块附带的 Sony Virtual RAM 设置应用调整。
+  </div>
+</div>
+
+<button class="btn" id="apply">保存并重启生效</button>
+<button class="btn secondary" id="reboot">立即重启</button>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  var KNOWN = [
+    { id: 'lz4kd',      name: 'lz4kd',      note: '华为 delta 变体 · 推荐', best: true },
+    { id: 'lz4k',       name: 'lz4k',       note: '华为 LZ4K' },
+    { id: 'lz4k_oplus', name: 'lz4k_oplus', note: 'OPPO 变体' },
+    { id: 'lz4',        name: 'lz4',        note: '内核自带' },
+    { id: 'lzo-rle',    name: 'lzo-rle',    note: '内核自带 · 低占用' },
+    { id: 'lzo',        name: 'lzo',        note: '内核自带' },
+    { id: 'zstd',       name: 'zstd',       note: '内核自带 · 高压缩率' }
+  ];
+
+  var selected = null;
+  var cbSeq = 0;
+
+  function toast(msg, isError) {
+    var t = document.getElementById('toast');
+    t.textContent = msg;
+    t.className = isError ? 'toast error' : 'toast';
+    t.style.display = 'block';
+    clearTimeout(t._h);
+    t._h = setTimeout(function () { t.style.display = 'none'; }, 2800);
+  }
+
+  function showErr(msg) {
+    var e = document.getElementById('err');
+    e.textContent = msg;
+    e.style.display = 'block';
+  }
+
+  function fmtGB(b) {
+    if (!b) return '—';
+    return (b / 1073741824).toFixed(2) + ' GB';
+  }
+
+  // Nova 通过 addJavascriptInterface 注入 window.ksu，
+  // exec(cmd, optionsJson, callbackName) 是回调式接口：
+  //   ksu.exec("id", "{}", "myCallback")
+  // 稍后 window.myCallback(errno, stdout, stderr) 被调用。
+  function exec(cmd) {
+    return new Promise(function (resolve, reject) {
+      if (!window.ksu || typeof window.ksu.exec !== 'function') {
+        reject(new Error('window.ksu.exec 不存在'));
+        return;
+      }
+      var name = 'ksuCb' + (++cbSeq);
+      window[name] = function (errno, stdout, stderr) {
+        try { delete window[name]; } catch (e) { window[name] = undefined; }
+        resolve({ errno: Number(errno), stdout: stdout || '', stderr: stderr || '' });
+      };
+      try {
+        window.ksu.exec(cmd, '{}', name);
+      } catch (e) {
+        reject(e);
+      }
+    });
+  }
+
+  function renderList(opts, current) {
+    var list = document.getElementById('list');
+    list.innerHTML = '';
+    opts.forEach(function (o) {
+      var row = document.createElement('div');
+      row.className = 'radio-row';
+      row.innerHTML =
+        '<input type="radio" name="algo" id="a_' + o.id + '" value="' + o.id + '"' +
+        (o.id === current ? ' checked' : '') + '>' +
+        '<label for="a_' + o.id + '"><span class="mono">' + o.name + '</span>' +
+        (o.note ? ' <span class="tag' + (o.best ? ' best' : '') + '">' + o.note + '</span>' : '') +
+        '</label>';
+      list.appendChild(row);
+    });
+    Array.prototype.forEach.call(list.querySelectorAll('input[name=algo]'), function (el) {
+      el.addEventListener('change', function () { selected = el.value; });
+    });
+  }
+
+  function boot() {
+    Promise.all([
+      exec('cat /sys/block/zram0/comp_algorithm'),
+      exec('cat /sys/block/zram0/disksize'),
+      exec('cat /proc/swaps'),
+      exec('getprop persist.sys.extramdisksize')
+    ]).then(function (r) {
+      var raw = (r[0].stdout || '').trim();
+      var current = '';
+      raw.split(/\s+/).forEach(function (tok) {
+        if (tok.charAt(0) === '[') current = tok.slice(1, -1);
+      });
+      document.getElementById('cur').textContent = current || '未知';
+      document.getElementById('size').textContent = fmtGB(Number(r[1].stdout) || 0);
+
+      var lines = (r[2].stdout || '').trim().split('\n');
+      if (lines.length > 1) {
+        var c = lines[1].split(/\s+/);
+        if (c.length >= 4) {
+          document.getElementById('swap').textContent =
+            (Number(c[3]) / 1024).toFixed(1) + ' / ' + (Number(c[2]) / 1024).toFixed(1) + ' GB';
+        }
+      } else {
+        document.getElementById('swap').textContent = '未启用';
+      }
+
+      var vr = (r[3].stdout || '').trim();
+      document.getElementById('vram').textContent =
+        (vr && vr !== '0') ? vr + ' GB' : '关闭（系统默认）';
+
+      var opts = KNOWN.slice();
+      if (current && !opts.some(function (o) { return o.id === current; })) {
+        opts.unshift({ id: current, name: current, note: '当前使用中' });
+      }
+      renderList(opts, current);
+      selected = current || 'lz4kd';
+    }).catch(function (e) {
+      document.getElementById('cur').textContent = '无法读取';
+      showErr('exec 调用失败：' + e.message);
+    });
+  }
+
+  document.getElementById('apply').addEventListener('click', function () {
+    if (!selected) { toast('请先选择算法', true); return; }
+    var btn = this;
+    btn.disabled = true;
+    btn.textContent = '写入中…';
+    exec('echo ' + selected + ' > /data/adb/modules/zram_xq_dq72/comp_algorithm; cat /data/adb/modules/zram_xq_dq72/comp_algorithm')
+      .then(function (r) {
+        btn.disabled = false;
+        btn.textContent = '保存并重启生效';
+        if (r.errno === 0) toast('已保存为 ' + selected.trim() + '，重启后生效');
+        else toast('保存失败：' + (r.stderr || r.stdout || '未知错误'), true);
+      });
+  });
+
+  document.getElementById('reboot').addEventListener('click', function () {
+    exec('svc power reboot || reboot');
+  });
+
+  boot();
+})();
+</script>
+</body>
+</html>

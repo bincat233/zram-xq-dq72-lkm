@@ -108,3 +108,35 @@ make -C <内核树> M=$PWD/extra/lz4kd ARCH=arm64 LLVM=1 modules
 | 模块脚本、构建脚本 | 本项目 | GPL-2.0 |
 
 算法实现全部来自上游仓库，本项目不包含其源码。
+
+## 已知问题
+
+### WebUI 手动推送后报 "non-injected object"
+
+用 `adb push` 直接覆盖 `/data/adb/modules/<id>/webroot/` 下的文件会把 SELinux context
+设成 `adb_data_file`，KernelSU 注入的 `window.ksu` 对象随之失效，页面所有 API 调用报：
+
+```
+Error invoking exec: Java bridge method can't be invoked on a non-injected object
+```
+
+**正确做法**：一律用 `ksud module install <zip>` 重装模块，不要手动推 webroot 文件。
+如果已经推过了，用下面的命令把 context 改回来：
+
+```sh
+su -c 'M=/data/adb/modules/zram_xq_dq72; \
+  find "$M" -type f -exec chcon u:object_r:system_file:s0 {} \; ; \
+  find "$M" -type d -exec chcon u:object_r:system_file:s0 {} \;'
+```
+
+### WebUI 的 JS 接口
+
+Nova/KernelSU 通过 `addJavascriptInterface(..., "ksu")` 注入的是**回调式**接口：
+
+```js
+ksu.exec(cmd, JSON.stringify(options), callbackName)
+// 稍后 window[callbackName](errno, stdout, stderr) 被调用
+```
+
+`kernelsu` npm 包的 `exec()` 只是对它的 Promise 封装。WebView 里没有打包器，
+裸 `import { exec } from 'kernelsu'` 无法解析，本项目直接在页面里实现等价封装。

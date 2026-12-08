@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>API 探测</title>
+<style>
+body{font-family:ui-monospace,monospace;background:#12141a;color:#e6e8ee;padding:16px;font-size:13px;line-height:1.7}
+h1{font-size:15px;margin-bottom:12px}
+.ok{color:#3ecf8e}.bad{color:#e85c5c}.dim{color:#8b91a1}
+pre{background:#1b1e26;padding:10px;border-radius:8px;overflow-x:auto;white-space:pre-wrap;word-break:break-all}
+</style>
+</head>
+<body>
+<h1>KernelSU WebUI API 探测</h1>
+<div id="out"></div>
+<script>
+(function(){
+  var out = document.getElementById('out');
+  function p(label, val, ok) {
+    var d = document.createElement('div');
+    d.innerHTML = '<span class="dim">' + label + ':</span> <span class="' +
+      (ok === true ? 'ok' : ok === false ? 'bad' : '') + '">' + String(val) + '</span>';
+    out.appendChild(d);
+  }
+
+  function log(msg) {
+    try {
+      var cb = 'lg' + Date.now();
+      window[cb] = function(){};
+      if (window.ksu && typeof window.ksu.exec === 'function') {
+        window.ksu.exec('echo ' + JSON.stringify(new Date().toISOString() + ' PROBE ' + msg) +
+          ' >> /data/adb/modules/zram_xq_dq72/webroot/probe.log', '{}', cb);
+      }
+    } catch(e){}
+  }
+
+  p('typeof exec', typeof exec);
+  p('typeof ksu', typeof ksu);
+  p('window.ksu', !!window.ksu, window.ksu ? true : false);
+  if (window.ksu) {
+    var keys = [];
+    for (var k in window.ksu) { keys.push(k); }
+    p('ksu 方法', keys.join(', ') || '(无法枚举)');
+    p('ksu.exec 类型', typeof window.ksu.exec);
+    log('ksu keys=' + keys.join(','));
+  } else {
+    log('ksu MISSING');
+  }
+  p('typeof ksu_download', typeof ksu_download);
+
+  // 尝试调用（延迟 1.5 秒，避开可能的注入时序问题）
+  setTimeout(function() {
+  if (window.ksu && typeof window.ksu.exec === 'function') {
+    var cb = 'probeCb' + Date.now();
+    window[cb] = function (errno, stdout, stderr) {
+      log('callback errno=' + errno + ' stdout=' + JSON.stringify(stdout) + ' stderr=' + JSON.stringify(stderr));
+      p('exec 结果 errno', errno, errno === 0);
+      p('exec stdout', JSON.stringify(stdout));
+      p('exec stderr', JSON.stringify(stderr));
+    };
+    try {
+      window.ksu.exec('echo HELLO_FROM_WEBUI', '{}', cb);
+      p('调用 ksu.exec', '已发起', null);
+      log('exec invoked');
+    } catch (e) {
+      p('调用异常', e.message, false);
+      log('exec threw: ' + e.message);
+    }
+  } else {
+    p('无法调用', 'window.ksu.exec 不存在', false);
+  }
+  }, 1500);
+})();
+</script>
+</body>
+</html>
