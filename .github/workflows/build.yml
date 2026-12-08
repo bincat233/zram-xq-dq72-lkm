@@ -1,0 +1,40 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      kmi:
+        description: 'KMI（留空=默认 android13-5.15）'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: 拉上游并编译打包
+        env:
+          KMI: ${{ inputs.kmi || 'android13-5.15' }}
+        run: ./build.sh "$KMI"
+
+      - name: 列出产物
+        run: |
+          ls -lh dist/
+          for f in dist/*.ko; do
+            echo "=== $f"
+            strings "$f" | grep -m1 'vermagic=' || true
+          done
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: zram-xq-dq72
+          path: dist/*.zip

@@ -1,0 +1,13 @@
+diff --git a/extra/lz4k_oplus/Makefile b/extra/lz4k_oplus/Makefile
+index 8d61694..c6b5883 100644
+--- a/extra/lz4k_oplus/Makefile
++++ b/extra/lz4k_oplus/Makefile
+@@ -1,7 +1,7 @@
+ # SPDX-License-Identifier: GPL-2.0-only
+ # Standalone build of the LZ4K_OPLUS crypto compressor for zram.
+ 
+-ccflags-y += -I$(src)/include
++ccflags-y += -I$(src)/include -Wno-declaration-after-statement
+ 
+ obj-m += lz4k_oplus.o
+ lz4k_oplus-y := lz4k_oplus_crypto.o lz4k_compress.o lz4k_decompress.o

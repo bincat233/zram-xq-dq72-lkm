@@ -1,0 +1,6 @@
+id=zram_xq_dq72
+name=ZRAM lz4 Compressors (XQ-DQ72)
+version=v1.0
+versionCode=1
+author=zram-xq-dq72-lkm
+description=Adds lz4k / lz4kd / lz4k_oplus to zram and switches zram0 to lz4kd at boot. Zram size left to the system. Excludes zram_list / 842 / lz4hc: those resolve symbols via kprobe and panic on kernels built with CONFIG_CFI_CLANG.
