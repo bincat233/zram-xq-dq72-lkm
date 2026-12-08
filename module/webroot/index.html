@@ -48,6 +48,20 @@
   .hint { font-size:12px; color:var(--dim); line-height:1.6; margin-top:10px; }
   .mono { font-family:ui-monospace,monospace; }
   #err { display:none; font-size:12px; color:var(--bad); margin-top:8px; word-break:break-all; }
+
+  .overlay {
+    position:fixed; inset:0; background:rgba(10,12,16,.82);
+    display:none; flex-direction:column; align-items:center; justify-content:center;
+    gap:18px; z-index:100; backdrop-filter:blur(3px);
+  }
+  .overlay.show { display:flex; }
+  .spinner {
+    width:38px; height:38px; border-radius:50%;
+    border:3px solid rgba(91,140,255,.25); border-top-color:var(--accent);
+    animation:spin .8s linear infinite;
+  }
+  .overlay-text { font-size:14px; color:var(--text); }
+  .overlay-sub { font-size:12px; color:var(--dim); margin-top:-10px; }
 </style>
 </head>
 <body>
@@ -93,6 +107,11 @@
 
 <div class="toast" id="toast"></div>
 
+<div class="overlay" id="overlay">
+  <div class="spinner"></div>
+  <div class="overlay-text" id="overlayText">处理中…</div>
+</div>
+
 <script>
 (function () {
   'use strict';
@@ -109,6 +128,24 @@
 
   var selected = null;
   var cbSeq = 0;
+
+  function showOverlay(text, sub) {
+    document.getElementById('overlayText').textContent = text || '处理中…';
+    var el = document.getElementById('overlay');
+    var old = el.querySelector('.overlay-sub');
+    if (old) old.remove();
+    if (sub) {
+      var d = document.createElement('div');
+      d.className = 'overlay-sub';
+      d.textContent = sub;
+      el.appendChild(d);
+    }
+    el.classList.add('show');
+  }
+
+  function hideOverlay() {
+    document.getElementById('overlay').classList.remove('show');
+  }
 
   function toast(msg, isError) {
     var t = document.getElementById('toast');
@@ -282,18 +319,27 @@
     if (!confirm('立即切换算法会清空当前 swap 数据，\n切换期间可能有少量卡顿。继续？')) return;
     var btn = this;
     btn.disabled = true;
-    btn.textContent = '切换中…（最长约 30 秒）';
+    showOverlay('正在切换到 ' + selected, '需要先清空 swap，可能等待 10～30 秒');
     exec('/system/bin/sh /data/adb/modules/zram_xq_dq72/apply_algo.sh ' + selected)
       .then(function (r) {
-        btn.disabled = false;
-        btn.textContent = '立即应用（清空 swap）';
         var out = (r.stdout || '').trim();
         if (out.indexOf('OK:') === 0) {
-          toast('已切换到 ' + out.slice(3));
-          loadAll();
+          showOverlay('切换成功', '刷新状态中…');
+          loadAll(function () {
+            hideOverlay();
+            btn.disabled = false;
+            toast('已切换到 ' + out.slice(3));
+          });
         } else {
+          hideOverlay();
+          btn.disabled = false;
           toast('切换失败：' + (out || r.stderr || '未知错误'), true);
         }
+      })
+      .catch(function (e) {
+        hideOverlay();
+        btn.disabled = false;
+        toast('切换失败：' + e.message, true);
       });
   });
 
@@ -301,13 +347,18 @@
     if (!selected) { toast('请先选择算法', true); return; }
     var btn = this;
     btn.disabled = true;
-    btn.textContent = '写入中…';
+    showOverlay('保存中…');
     exec('echo ' + selected + ' > /data/adb/modules/zram_xq_dq72/comp_algorithm; cat /data/adb/modules/zram_xq_dq72/comp_algorithm')
       .then(function (r) {
+        hideOverlay();
         btn.disabled = false;
-        btn.textContent = '保存并重启生效';
         if (r.errno === 0) toast('已保存为 ' + selected.trim() + '，重启后生效');
         else toast('保存失败：' + (r.stderr || r.stdout || '未知错误'), true);
+      })
+      .catch(function (e) {
+        hideOverlay();
+        btn.disabled = false;
+        toast('保存失败：' + e.message, true);
       });
   });
 
