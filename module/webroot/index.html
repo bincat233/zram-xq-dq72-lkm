@@ -88,6 +88,7 @@
 </div>
 
 <button class="btn" id="apply">保存并重启生效</button>
+<button class="btn secondary" id="applyNow">立即应用（清空 swap）</button>
 <button class="btn secondary" id="reboot">立即重启</button>
 
 <div class="toast" id="toast"></div>
@@ -275,6 +276,26 @@
   }
 
   document.getElementById('refresh').addEventListener('click', reload);
+
+  document.getElementById('applyNow').addEventListener('click', function () {
+    if (!selected) { toast('请先选择算法', true); return; }
+    if (!confirm('立即切换算法会清空当前 swap 数据，\n切换期间可能有少量卡顿。继续？')) return;
+    var btn = this;
+    btn.disabled = true;
+    btn.textContent = '切换中…（最长约 30 秒）';
+    exec('/system/bin/sh /data/adb/modules/zram_xq_dq72/apply_algo.sh ' + selected)
+      .then(function (r) {
+        btn.disabled = false;
+        btn.textContent = '立即应用（清空 swap）';
+        var out = (r.stdout || '').trim();
+        if (out.indexOf('OK:') === 0) {
+          toast('已切换到 ' + out.slice(3));
+          loadAll();
+        } else {
+          toast('切换失败：' + (out || r.stderr || '未知错误'), true);
+        }
+      });
+  });
 
   document.getElementById('apply').addEventListener('click', function () {
     if (!selected) { toast('请先选择算法', true); return; }
