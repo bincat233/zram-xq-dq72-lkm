@@ -51,7 +51,6 @@
   <div class="label">当前算法</div>
   <div class="value" id="cur">读取中…</div>
   <div class="kv"><span>zram 大小</span><span id="size">—</span></div>
-  <div class="kv"><span>已用 / 总量</span><span id="swap">—</span></div>
   <div id="err"></div>
 </div>
 
@@ -158,7 +157,6 @@
     Promise.all([
       exec('cat /sys/block/zram0/comp_algorithm'),
       exec('cat /sys/block/zram0/disksize'),
-      exec('cat /proc/swaps'),
       exec('getprop persist.sys.extramdisksize')
     ]).then(function (r) {
       var raw = (r[0].stdout || '').trim();
@@ -169,18 +167,7 @@
       document.getElementById('cur').textContent = current || '未知';
       document.getElementById('size').textContent = fmtGB(Number(r[1].stdout) || 0);
 
-      var lines = (r[2].stdout || '').trim().split('\n');
-      if (lines.length > 1) {
-        var c = lines[1].split(/\s+/);
-        if (c.length >= 4) {
-          document.getElementById('swap').textContent =
-            (Number(c[3]) / 1024).toFixed(1) + ' / ' + (Number(c[2]) / 1024).toFixed(1) + ' GB';
-        }
-      } else {
-        document.getElementById('swap').textContent = '未启用';
-      }
-
-      var vr = (r[3].stdout || '').trim();
+      var vr = (r[2].stdout || '').trim();
       document.getElementById('vram').textContent =
         (vr && vr !== '0') ? vr + ' GB' : '关闭（系统默认）';
 
