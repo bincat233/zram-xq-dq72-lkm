@@ -113,6 +113,13 @@
     return (b / 1073741824).toFixed(2) + ' GB';
   }
 
+  // 小数值用 MB 显示，避免 0.04 GB 这种看不出量级的写法
+  function fmtSize(b) {
+    if (!b) return '0 MB';
+    if (b >= 1073741824) return (b / 1073741824).toFixed(2) + ' GB';
+    return Math.round(b / 1048576) + ' MB';
+  }
+
   // Nova 通过 addJavascriptInterface 注入 window.ksu，
   // exec(cmd, optionsJson, callbackName) 是回调式接口：
   //   ksu.exec("id", "{}", "myCallback")
@@ -160,8 +167,8 @@
       exec('cat /sys/block/zram0/comp_algorithm'),
       exec('cat /sys/block/zram0/disksize'),
       exec('getprop persist.sys.extramdisksize'),
-      exec('grep MemTotal /proc/meminfo'),
-      exec('head -1 /sys/block/zram0/mm_stat')
+      exec('cat /proc/meminfo'),
+      exec('cat /sys/block/zram0/mm_stat')
     ]).then(function (r) {
       var raw = (r[0].stdout || '').trim();
       var current = '';
@@ -169,7 +176,7 @@
         if (tok.charAt(0) === '[') current = tok.slice(1, -1);
       });
       document.getElementById('cur').textContent = current || '未知';
-      document.getElementById('size').textContent = fmtGB(Number(r[1].stdout) || 0);
+      document.getElementById('size').textContent = fmtSize(Number(r[1].stdout) || 0);
 
       // 总 RAM：MemTotal 单位 kB
       var m = /MemTotal:\s*(\d+)\s*kB/i.exec(r[3].stdout || '');
@@ -178,11 +185,11 @@
           (Number(m[1]) / 1048576).toFixed(1) + ' GB';
       }
 
-      // ZRAM 占用：mm_stat 第 3 个字段 mem_used_total（字节）
-      var mm = (r[4].stdout || '').trim().split(/\s+/);
-      if (mm.length >= 3) {
-        document.getElementById('zramused').textContent =
-          fmtGB(Number(mm[2]));
+      // ZRAM 占用：mm_stat 第一行的第 3 个字段 mem_used_total（字节）
+      var mmLine = (r[4].stdout || '').trim().split('\n')[0] || '';
+      var mm = mmLine.trim().split(/\s+/);
+      if (mm.length >= 3 && mm[2] !== '') {
+        document.getElementById('zramused').textContent = fmtSize(Number(mm[2]));
       }
 
       var vr = (r[2].stdout || '').trim();
