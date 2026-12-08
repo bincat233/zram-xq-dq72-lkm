@@ -50,7 +50,9 @@
 <div class="card">
   <div class="label">当前算法</div>
   <div class="value" id="cur">读取中…</div>
-  <div class="kv"><span>zram 大小</span><span id="size">—</span></div>
+  <div class="kv"><span>总 RAM</span><span id="ramtotal">—</span></div>
+  <div class="kv"><span>ZRAM 占用</span><span id="zramused">—</span></div>
+  <div class="kv"><span>ZRAM 大小</span><span id="size">—</span></div>
   <div id="err"></div>
 </div>
 
@@ -157,7 +159,9 @@
     Promise.all([
       exec('cat /sys/block/zram0/comp_algorithm'),
       exec('cat /sys/block/zram0/disksize'),
-      exec('getprop persist.sys.extramdisksize')
+      exec('getprop persist.sys.extramdisksize'),
+      exec('grep MemTotal /proc/meminfo'),
+      exec('head -1 /sys/block/zram0/mm_stat')
     ]).then(function (r) {
       var raw = (r[0].stdout || '').trim();
       var current = '';
@@ -166,6 +170,20 @@
       });
       document.getElementById('cur').textContent = current || '未知';
       document.getElementById('size').textContent = fmtGB(Number(r[1].stdout) || 0);
+
+      // 总 RAM：MemTotal 单位 kB
+      var m = /MemTotal:\s*(\d+)\s*kB/i.exec(r[3].stdout || '');
+      if (m) {
+        document.getElementById('ramtotal').textContent =
+          (Number(m[1]) / 1048576).toFixed(1) + ' GB';
+      }
+
+      // ZRAM 占用：mm_stat 第 3 个字段 mem_used_total（字节）
+      var mm = (r[4].stdout || '').trim().split(/\s+/);
+      if (mm.length >= 3) {
+        document.getElementById('zramused').textContent =
+          fmtGB(Number(mm[2]));
+      }
 
       var vr = (r[2].stdout || '').trim();
       document.getElementById('vram').textContent =

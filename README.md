@@ -109,6 +109,19 @@ make -C <内核树> M=$PWD/extra/lz4kd ARCH=arm64 LLVM=1 modules
 
 算法实现全部来自上游仓库，本项目不包含其源码。
 
+## WebUI 显示的内容
+
+| 项 | 来源 |
+|---|---|
+| 当前算法 | `/sys/block/zram0/comp_algorithm` 中方括号标出的项 |
+| 总 RAM | `/proc/meminfo` 的 `MemTotal` |
+| ZRAM 占用 | `/sys/block/zram0/mm_stat` 第 3 字段 `mem_used_total`（压缩数据 + 元数据 + 分配器开销，即 zram 真正吃掉的物理内存） |
+| ZRAM 大小 | `/sys/block/zram0/disksize`（虚拟块设备容量，swap 看到的值） |
+| Virtual RAM 大小 | `getprop persist.sys.extramdisksize` |
+
+「ZRAM 占用」与「ZRAM 大小」不是一回事：前者是实际内存消耗，后者是虚拟容量，
+两者之差由压缩比决定。
+
 ## 已知问题
 
 ### WebUI 手动推送后报 "non-injected object"
