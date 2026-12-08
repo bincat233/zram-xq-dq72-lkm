@@ -260,15 +260,18 @@
   }
 
   function boot() {
-    renderOptions('');
+    // 页面加载后的首次 ksu.exec 回调会丢（Nova 需先初始化 shell 通道），
+    // 等 0.5 秒再发请求可避开这个窗口。
+    setTimeout(function () {
+      renderOptions('');
+      loadAll();
+    }, 500);
 
     setTimeout(function () {
       if (document.getElementById('cur').textContent === '读取中…') {
         showErr('无法读取 zram 状态：ksu.exec 通道不可用');
       }
     }, 10000);
-
-    loadAll();
   }
 
   document.getElementById('refresh').addEventListener('click', reload);
