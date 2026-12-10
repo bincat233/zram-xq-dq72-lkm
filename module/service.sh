@@ -17,7 +17,13 @@ init_swap_tools
 
 log "=== service start ==="
 
-# --- 0. swapfile 对齐（与 zram 互相独立，zram_disabled 时照常执行） ---
+# --- 0. 探测开机脚本环境（决定容量管理与属性语义，详见 README 兼容范围） ---
+boot_script=none
+[ -f /vendor/bin/init.qcom.post_boot.sh ] && boot_script=qcom.post_boot
+[ -f /vendor/bin/init.ramextend.sh ] && boot_script=ramextend
+log "boot-script: $boot_script"
+
+# --- 0a. swapfile 对齐（与 zram 互相独立，zram_disabled 时照常执行） ---
 [ -f "$MODDIR/apply_swapfile.sh" ] && sh "$MODDIR/apply_swapfile.sh" auto 2>>"$LOG"
 
 # --- 0b. lmkd 模式与阈值（设备配置实时生效，模式切换会重启 lmkd） ---

@@ -79,6 +79,14 @@ show_conf() {
     echo "disksize : $(cat "$ZRAM/disksize" 2>/dev/null) bytes"
     echo "swaps    : $(grep zram0 /proc/swaps 2>/dev/null || echo '(未启用)')"
     echo "extradisk: $(getprop persist.sys.extramdisksize)"
+    echo "vendor.ramextend: $(getprop persist.vendor.ramextend.extramdisksize)"
+    if [ -f /vendor/bin/init.ramextend.sh ]; then
+        echo "boot-script: ramextend"
+    elif [ -f /vendor/bin/init.qcom.post_boot.sh ]; then
+        echo "boot-script: qcom.post_boot"
+    else
+        echo "boot-script: none（zram 建立交由 ROM，本模块不管理容量）"
+    fi
 }
 
 # ---------- 参数校验 ----------
