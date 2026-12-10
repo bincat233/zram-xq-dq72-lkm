@@ -364,8 +364,11 @@ fi
 # --- 投递到系统属性：只写系统看得懂的值 ---
 # 关闭状态系统看不懂（它把 <=0 当默认），所以关闭时不动属性，避免污染语义。
 # 索尼 Virtual RAM 应用读的正是这个键，写对了它就能同步显示。
+# A17 移植包的 init.ramextend.sh 优先读 vendor 侧（见 post-fs-data.sh 同款注释），
+# 两个都写防止 vendor 残留旧值。
 if [ "$DISABLE" != "1" ] && [ -n "$SIZE" ]; then
     setprop persist.sys.extramdisksize "$SIZE"
+    setprop persist.vendor.ramextend.extramdisksize "$SIZE"
 fi
 
 # --- 立即生效 ---

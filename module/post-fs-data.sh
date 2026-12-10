@@ -27,12 +27,16 @@ for a in "$ALGO" lz4kd lz4k lz4k_oplus lz4 zstd lzo-rle lzo; do
     echo "$a" > /sys/block/zram0/comp_algorithm 2>/dev/null && break
 done
 
-# 把 zram_size 投递给系统，让 init.qcom.post_boot.sh 按它建 zram。
+# 把 zram_size 投递给系统，让开机脚本按它建 zram。
 # 关闭状态（zram_disabled=1）系统看不懂，一律不写，留给 service.sh 处理。
+# Android 17 移植包（Sun_Dream A17）的 init.ramextend.sh 优先读
+# persist.vendor.ramextend.extramdisksize，空了才回退 persist.sys——两个都写，
+# 避免 vendor 侧残留旧值导致容量改动失效。原生 Sony 包只认 sys 侧，多写无害。
 SZ=$(conf_get zram_size)
 DIS=$(conf_get zram_disabled)
 if [ "$DIS" != "1" ] && [ -n "$SZ" ]; then
     setprop persist.sys.extramdisksize "$SZ"
+    setprop persist.vendor.ramextend.extramdisksize "$SZ"
 fi
 
 # 应用用户保存的内核 VM 参数。

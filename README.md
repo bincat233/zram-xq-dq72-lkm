@@ -341,6 +341,20 @@ mkswap → swapon -p 32758`。本模块**不重复这些动作**：
 再由 `service.sh` 拆掉。索尼自己的 App 也只认这个属性，看不到我们的关闭意图——
 **如果在 App 里改了容量，就会打开虚拟内存**，以 App 的动作为准。
 
+### 支持的 ROM：原生 Sony 与 Sun_Dream 的 Android 17 移植包
+
+模块面向两种开机脚本环境，已做兼容：
+
+- **原生 Sony 包（Android 13-15）**：`init.qcom.post_boot.sh` 建可靠，默认容量 RAM/2
+- **[@Sun_Dream 的 Android 17 移植包](https://www.coolapk.com/)（Xperia 1 VIII 移植）**：
+  换成 `init.ramextend.sh` 建可靠，默认容量 RAM 的 75%（上限 6144MB）。
+  它优先读 `persist.vendor.ramextend.extramdisksize`，空了才回退
+  `persist.sys.extramdisksize`——所以本模块**两个属性都投递**，
+  避免 vendor 侧残留旧值导致容量改动失效
+  （该 ROM 里此脚本取自 Xperia 1 VIII，本机内核没有对应的 ramextend 驱动节点，
+  脚本中回写相关功能的步骤会失败，但 zram 建可靠的主链路不受影响；
+  `use_dedup`/memcg 调参等功能缺失属预期）
+
 早期版本在 `service.sh` 里自己 `swapon -p 32758`，结果 `service.sh` 环境里解析到的是
 BusyBox 的 `swapon`，不认识 `-p`，重试 10 次全失败，导致开机后 swap 未启用。
 
