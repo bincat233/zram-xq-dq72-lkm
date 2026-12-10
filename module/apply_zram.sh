@@ -87,6 +87,10 @@ show_conf() {
     else
         echo "boot-script: none（zram 建立交由 ROM，本模块不管理容量）"
     fi
+    if [ -d /data/adb/modules/scene_swap_controller ] && \
+       [ ! -f /data/adb/modules/scene_swap_controller/disable ]; then
+        echo "scene_swap_controller: 在装且启用（与本模块双重管理 zram，建议二选一）"
+    fi
 }
 
 # ---------- 参数校验 ----------

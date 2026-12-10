@@ -23,6 +23,12 @@ boot_script=none
 [ -f /vendor/bin/init.ramextend.sh ] && boot_script=ramextend
 log "boot-script: $boot_script"
 
+# --- 0b. 共存探测：Scene swap-controller 也是一套开机 zram 管理器 ---
+if [ -d /data/adb/modules/scene_swap_controller ] && \
+   [ ! -f /data/adb/modules/scene_swap_controller/disable ]; then
+    log "WARN: scene_swap_controller 在装且启用，与本模块双重管理 zram，建议二选一"
+fi
+
 # --- 0a. swapfile 对齐（与 zram 互相独立，zram_disabled 时照常执行） ---
 [ -f "$MODDIR/apply_swapfile.sh" ] && sh "$MODDIR/apply_swapfile.sh" auto 2>>"$LOG"
 
