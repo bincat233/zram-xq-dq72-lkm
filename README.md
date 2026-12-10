@@ -356,7 +356,7 @@ BusyBox 的 `swapon`，不认识 `-p`，重试 10 次全失败，导致开机后
   开箱即用的 GKI DDK 编译镜像
 - [KernelSU](https://github.com/tiann/KernelSU) 及 Nova 分支 ——
   模块框架与 WebUI 运行环境
-- Scene 工具箱的 swap-controller 模块 —— swapfile 管理思路的参考实现
+- [Scene 工具箱](https://omarea.com/)的 swap-controller 模块 —— swapfile 管理思路的参考实现
 
 另有华为 / OPPO 在自家内核中的 zram 算法实现（lz4k 系列的最初来源）与
 [f2fs swapfile 推荐姿势](https://android.googlesource.com/kernel/common-patches/+/f9499d470db1077bdae67dabe7d4476da44663be/android-mainline/FROMLIST-f2fs-avoid-swapon-failure-by-giving-a-warning-first.patch)
