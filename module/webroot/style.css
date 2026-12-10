@@ -93,8 +93,8 @@ pre, .logwin { background:#0d1117; border-radius:8px; padding:10px; font-size:11
 /* 注水式拖拽条（音量/亮度条风格）。用法：
    <input type="range" class="fill-slider" style="--p:40%">
    拖动时把 --p 更新为 value/max*100% 即可。--fill-gap 是白线与水线的间距。 */
-.fill-slider { -webkit-appearance:none; appearance:none; width:100%; height:36px;
-               background:transparent; cursor:pointer; }
+.fill-slider { -webkit-appearance:none; appearance:none; width:100%; min-width:0;
+               flex:1 1 auto; height:36px; background:transparent; cursor:pointer; }
 .fill-slider::-webkit-slider-runnable-track { height:36px; border-radius:10px;
   background:linear-gradient(to right,
     var(--accent) calc(var(--p, 0%) - var(--fill-gap, 2px)),

@@ -78,10 +78,9 @@
     </label>
   </div>
   <div class="value" id="vram">—</div>
-  <div style="display:flex;align-items:center;gap:10px;margin-top:12px">
-    <button id="zramDefault" class="btn ghost" style="visibility:hidden;padding:8px 14px">恢复默认</button>
-    <input type="range" id="zramRange" class="fill-slider" min="0" max="24" step="1" value="0"
-           style="flex:1">
+  <div style="margin-top:12px">
+    <input type="range" id="zramRange" class="fill-slider" min="0" max="24" step="1" value="0">
+    <button id="zramDefault" class="btn ghost" style="visibility:hidden;margin-top:8px">恢复默认</button>
   </div>
   <div class="hint">
     0 = 系统默认（RAM 的一半）。写入 <span class="mono">persist.sys.extramdisksize</span>，
@@ -108,8 +107,7 @@
   <div class="value" id="sfValue">—</div>
   <div style="display:flex;align-items:center;gap:10px;margin-top:12px">
     <button id="sfDelete" class="danger-btn">删除</button>
-    <input type="range" id="sfRange" class="fill-slider" min="0" max="8" step="1" value="0"
-           style="flex:1">
+    <input type="range" id="sfRange" class="fill-slider" min="0" max="8" step="1" value="0">
   </div>
   <div class="hint" style="margin-top:2px">0 = 删除 /data/swap.img，「删除」按钮 = 快速归零</div>
   <div class="label" style="margin-top:12px">优先级（须低于 zram 的 32758）</div>
