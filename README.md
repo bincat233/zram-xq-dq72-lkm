@@ -336,10 +336,31 @@ mkswap → swapon -p 32758`。本模块**不重复这些动作**：
 - `service.sh` 晚于系统脚本，只做两件事：`zram_disabled=1` 时拆掉系统建好的 zram；
   算法不符且 swap 未启用时纠正
 
+### 预期环境与兼容范围
+
+**一等支持**（完整功能、实机验证）：
+
+- Sony Xperia 1 V（XQ-DQ72）原厂系统 Android 13-15（KMI `android13-5.15`，
+  GKI 保证同 KMI 升级后 .ko 仍可加载）
+- [Sun_Dream 的 Android 17 移植包](https://www.coolapk.com/)（Xperia 1 VIII 移植），
+  兼容细节见上一节
+
+**二等支持**（核心功能可用，算法模块可能降级，未实机验证）：
+
+- Sony Xperia 5 V（XQ-DC72）：同代骁龙 8 Gen 2、同 KMI `android13-5.15`，
+  原厂系统预期与 1 V 等价（推断，欢迎反馈）
+- 上述机型的 LineageOS 等第三方 ROM：内核重编译后 vermagic 变化，lz4k 系 .ko
+  预期拒载，算法回退到内核自带（lz4 / zstd / lzo-rle）；swapfile、内核 VM 参数、
+  lmkd 配置、时序采集不受影响；zram 容量管理依赖 Sony 开机脚本，第三方 ROM
+  通常重构了这部分，**视为不可用**
+
+**不承诺**：其他机型、其他 KMI、非 QCOM 的索尼机型（MTK 开机脚本体系不同）。
+
+判定标准很简单：`uname -r` 含 `android13-5.15` 则 .ko 可加载；存在
+`init.qcom.post_boot.sh` 或 `init.ramextend.sh` 则容量管理可用；都缺则模块
+自动降级为「swapfile + VM 调优 + lmkd + 采集」。
+
 「关闭虚拟内存」是唯一需要在本模块内绕一圈的状态：`persist.sys.extramdisksize`
-里没有任何值能让系统"不建 zram"（系统把 `<=0` 一律当默认），所以只能让系统照常建、
-再由 `service.sh` 拆掉。索尼自己的 App 也只认这个属性，看不到我们的关闭意图——
-**如果在 App 里改了容量，就会打开虚拟内存**，以 App 的动作为准。
 
 ### 支持的 ROM：原生 Sony 与 Sun_Dream 的 Android 17 移植包
 
