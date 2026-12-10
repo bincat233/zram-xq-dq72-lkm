@@ -136,7 +136,8 @@ for f in "$ROOT"/module/*.sh; do
     cp "$f" "$STAGE/"
 done
 cp "$ROOT/module/config.conf.example" "$STAGE/"
-cp "$ROOT/module/icon.png" "$STAGE/"    # KernelSU 管理器列表图标
+cp "$ROOT/module/module.prop" "$STAGE/"   # 模块清单，zip 缺它 ksud 拒装
+cp "$ROOT/module/icon.png" "$STAGE/"      # KernelSU 管理器列表图标
 chmod 755 "$STAGE"/*.sh
 chmod 644 "$STAGE/config.conf.example"
 cp -r "$ROOT/module/webroot" "$STAGE/webroot"
@@ -175,7 +176,8 @@ if [ "$missing" -ne 0 ]; then
 fi
 
 VER="$(sed -n 's/^version=//p' "$ROOT/module/module.prop")"
-ZIP="$OUT/zram-xq-dq72-${VER}-${KMI}.zip"
+# 文件名只保留模块名和版本：KMI 是构建参数，不是用户要区分的东西
+ZIP="$OUT/zram-xq-dq72-${VER}.zip"
 # zip 是增量更新：同名 zip 里已删掉的旧文件会残留。必须先删。
 [ -f "$ZIP" ] && rm -f "$ZIP"
 ( cd "$STAGE" && zip -qr1 "$ZIP" . )
