@@ -12,9 +12,34 @@ if [ -f "$APK" ]; then
     fi
 fi
 
-# 配置文件：zip 里只有 config.conf.example 模板，安装时生成 config.conf。
-# ksud 会先清空 $MODPATH 再解压，所以重装都以模板为准，改过的值请先自行备份。
-cp -f "$MODPATH/config.conf.example" "$MODPATH/config.conf"
+# 配置文件：zip 里只有 config.conf.example 模板。
+# ksud 会先清空 $MODPATH 再解压，旧配置在 /data/adb/modules/<id>/config.conf。
+# 升级时以模板为底、把旧值逐键覆盖回去：用户设置不丢，新版本新增的键也能拿到默认值。
+OLD_CONF="/data/adb/modules/$(basename "$MODPATH")/config.conf"
+NEW_CONF="$MODPATH/config.conf"
+if [ -f "$OLD_CONF" ]; then
+    cp -f "$MODPATH/config.conf.example" "$NEW_CONF"
+    # 旧文件里每个非注释键：新文件有就替换，没有就追加
+    while IFS= read -r line; do
+        case "$line" in ''|'#'*) continue ;; esac
+        case "$line" in *=*) ;; *) continue ;; esac
+        k=${line%%=*}
+        k=$(echo "$k" | tr -d ' \r')
+        [ -n "$k" ] || continue
+        v=${line#*=}
+        # 只覆盖模板里存在的键：模板决定键集合，旧版已废弃的键随之丢弃
+        if grep -q "^[[:space:]]*${k}[[:space:]]*=" "$NEW_CONF"; then
+            _k="$k" _v="$v" awk '
+                BEGIN { k = ENVIRON["_k"]; v = ENVIRON["_v"] }
+                $0 ~ "^[[:space:]]*" k "[[:space:]]*=" { print k "=" v; next }
+                { print }
+            ' "$NEW_CONF" > "$NEW_CONF.tmp" && mv -f "$NEW_CONF.tmp" "$NEW_CONF"
+        fi
+    done < "$OLD_CONF"
+    ui_print "- 已保留原有配置（新增项使用模板默认值）"
+else
+    cp -f "$MODPATH/config.conf.example" "$NEW_CONF"
+fi
 
 # 请求热安装：ksud 会把 staged 目录移到 /data/adb/modules 覆盖旧版，
 # 并立即执行下面的脚本，不用重启。post-fs-data.sh 仍然等下次开机。
