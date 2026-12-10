@@ -54,7 +54,8 @@
     {key:'min_ttl_ms', path:'/sys/kernel/mm/lru_gen/min_ttl_ms',  name:'MGLRU 最小存活',
      hint:'单位毫秒。刚访问过的页在这段时间内不淘汰，减少抖动', def:0, min:0, max:10000},
     {key:'zram_mem_limit', path:'/sys/block/zram0/mem_limit',     name:'zram 内存上限',
-     hint:'限制 zram 占用物理内存的上限。空 = 不限制', def:'', optional:true},
+     hint:'限制 zram 占用物理内存的上限（MB）。空 = 不限制。内核节点只写不可读，当前值取自配置', def:'', optional:true,
+     currentFromConf:true},
     {key:'lmkd_use_psi', prop:'ro.lmk.use_psi', name:'LMKD PSI 模式', kind:'switch',
      onVal:'1', offVal:'0', isOn:function(v){return v==='1';},
      hint:'1 = 按真实内存停顿判压（配 swap 更准），0/空 = 出厂 minfree 阈值线。切换会重启 lmkd', def:''},
@@ -100,7 +101,9 @@
       exec(it.prop ? ('getprop '+it.prop) : ('cat '+it.path)).then(function(r){
         var v=(r.stdout||'').trim();
         if(it.prop && !v) v='（未设置，走默认）';
-        document.getElementById('cur_'+it.key).textContent='当前：'+(v||'—');
+        if(!it.currentFromConf){
+          document.getElementById('cur_'+it.key).textContent='当前：'+(v||'—');
+        }
         if(isSwitch(it)){
           document.getElementById('sw_'+it.key).checked = it.isOn(v);
         }else{
@@ -123,6 +126,11 @@
         var inp=document.getElementById('in_'+k);
         if(inp) inp.value=conf[k];
         var it=ITEMS.filter(function(i){return i.key===k;})[0];
+        // mem_limit 等只写节点读不回，当前值以配置为准
+        if(it && it.currentFromConf){
+          document.getElementById('cur_'+it.key).textContent=
+            '当前：' + (conf[k] ? conf[k] + ' MB' : '未限制');
+        }
         var sw=document.getElementById('sw_'+k);
         if(sw && it && isSwitch(it)) sw.checked = it.isOn(conf[k]);
       });
