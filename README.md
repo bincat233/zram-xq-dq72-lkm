@@ -349,10 +349,13 @@ mkswap → swapon -p 32758`。本模块**不重复这些动作**：
 
 - Sony Xperia 5 V（XQ-DC72）：同代骁龙 8 Gen 2、同 KMI `android13-5.15`，
   原厂系统预期与 1 V 等价（推断，欢迎反馈）
-- 上述机型的 LineageOS 等第三方 ROM：内核重编译后 vermagic 变化，lz4k 系 .ko
-  预期拒载，算法回退到内核自带（lz4 / zstd / lzo-rle）；swapfile、内核 VM 参数、
-  lmkd 配置、时序采集不受影响；zram 容量管理依赖 Sony 开机脚本，第三方 ROM
-  通常重构了这部分，**视为不可用**
+- 上述机型的 LineageOS 等第三方 ROM：zram 由 fs_mgr 按 `fstab.zram`
+  （RAM 的 50%，自带 512MB writeback backing）建立，本模块的属性投递无效。
+  service.sh 会**接管式重建**：检测到 fs_mgr zram（prio ≤ 0）后按本模块配置
+  重建（swapoff → reset → 算法 → 容量 → swapon -p 32758）；未配置容量时
+  保留 fstab 的 50%。算法能否换回 lz4k 系取决于 .ko 与 Lineage 内核的
+  vermagic/CRC 兼容性，不行则回退到内核自带算法；swapfile、内核 VM 参数、
+  lmkd 配置、时序采集不受影响
 
 **不承诺**：其他机型、其他 KMI、非 QCOM 的索尼机型（MTK 开机脚本体系不同）。
 

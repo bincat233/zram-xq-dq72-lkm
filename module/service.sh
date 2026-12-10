@@ -60,7 +60,7 @@ if [ "$(conf_get zram_disabled)" = "1" ]; then
     exit 0
 fi
 
-# --- 2. 算法兜底 ---
+# --- 2. 算法兜底 / fstab-zram 接管 ---
 ALGO=lz4kd
 v=$(conf_get comp_algorithm)
 [ -n "$v" ] && ALGO="$v"
@@ -77,6 +77,43 @@ fi
 # 算法不对：此时 zram 通常已初始化，直接写会被 -EBUSY 拒绝。
 # 只有系统尚未启用 swap 时才安全地重建；swap 已在用就不动，避免丢数据。
 if grep -q zram0 /proc/swaps; then
+    # 例外：fs_mgr 接管（Lineage 等 fstab 建 zram 的 ROM，特征 prio ≤ 0）。
+    # 它是一次性动作，接管后不会回来打架；重建后 swapfile 的 32700
+    # 优先级关系也恢复正确（fstab zram 的 prio ≤ 0 会倒挂）。
+    zram_prio=$(awk '$1=="/dev/block/zram0"{print $NF}' /proc/swaps)
+    if [ "$boot_script" = "none" ] && [ -n "$zram_prio" ] && \
+       [ "$zram_prio" -le 0 ] 2>/dev/null; then
+        log "takeover: fs_mgr zram (prio=$zram_prio), rebuilding under our config"
+        # 原大小（KB→MB，+1 向上取整）必须在 swapoff 前读
+        fstab_size_mb=$(awk '$1=="/dev/block/zram0"{printf "%d", $3/1024+1}' /proc/swaps)
+        n=0
+        while [ $n -lt 12 ] && grep -q zram0 /proc/swaps; do
+            $SWAPOFF /dev/block/zram0 >>"$LOG" 2>&1 && break
+            n=$((n+1)); sleep 2
+        done
+        if grep -q zram0 /proc/swaps; then
+            log "takeover: swapoff FAILED, leaving zram alone"
+            exit 0
+        fi
+        SIZE=$(conf_get zram_size)
+        if [ -z "$SIZE" ] || [ "$SIZE" = "0" ]; then
+            # 未配置容量：保留 fstab 的 50%
+            SIZE=$fstab_size_mb
+        fi
+        if [ -n "$SIZE" ] && [ "$SIZE" != "0" ] && [ "$SIZE" -le 24 ] 2>/dev/null; then
+            echo 1 > /sys/block/zram0/reset 2>>"$LOG"
+            for a in "$ALGO" lz4kd lz4k lz4k_oplus lz4 zstd lzo-rle lzo; do
+                echo "$a" > /sys/block/zram0/comp_algorithm 2>>"$LOG" && break
+            done
+            echo "${SIZE}M" > /sys/block/zram0/disksize 2>>"$LOG"
+            init_swap_tools
+            $MKSWAP /dev/block/zram0 >>"$LOG" 2>&1
+            $SWAPON /dev/block/zram0 -p 32758 >>"$LOG" 2>&1 \
+                && log "takeover done: algo=$ALGO size=${SIZE}M prio=32758"
+        fi
+        log "swaps: $(tr '\n' ' ' < /proc/swaps)"
+        exit 0
+    fi
     log "algo mismatch but swap is active, leaving zram alone (reboot to apply)"
     exit 0
 fi
