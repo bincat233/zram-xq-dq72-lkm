@@ -1,0 +1,105 @@
+/* zram-xq-dq72 模块 WebUI 公共样式。
+   三个页面（index / monitor / tune）共用；各页面自己的组件样式留在页面内 <style>，
+   页面内规则写在 <link> 之后，同特异性时覆盖本文件。 */
+
+:root {
+  --bg:#12141a; --card:#1b1e26; --line:#2a2e39; --text:#e6e8ee;
+  --dim:#8b91a1; --accent:#5b8cff; --ok:#3ecf8e; --bad:#e85c5c; --warn:#e8b931;
+}
+* { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+body {
+  font-family:-apple-system,"Segoe UI",Roboto,sans-serif;
+  background:var(--bg); color:var(--text); padding:16px;
+  padding-bottom:calc(16px + env(safe-area-inset-bottom));
+  max-width:640px; margin:0 auto; font-size:15px;
+}
+h1 { font-size:17px; font-weight:600; margin-bottom:16px; }
+.sub { font-size:12px; color:var(--dim); margin-bottom:16px; line-height:1.6; }
+.card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:12px; }
+.card h2 { font-size:13px; color:var(--dim); font-weight:500; margin-bottom:10px; letter-spacing:.02em; }
+.label { font-size:12px; color:var(--dim); margin-bottom:8px; }
+.label-row { display:flex; align-items:center; justify-content:space-between; }
+.label-row .label { margin-bottom:8px; }
+.value { font-size:22px; font-weight:600; font-family:ui-monospace,monospace; }
+.big { font-size:22px; font-weight:600; }
+.mono { font-family:ui-monospace,monospace; }
+.hint { font-size:12px; color:var(--dim); line-height:1.6; margin-top:10px; }
+
+.kv { display:flex; justify-content:space-between; align-items:baseline; padding:7px 0;
+      border-bottom:1px solid var(--line); font-size:13px; }
+.kv:last-child { border-bottom:none; }
+.kv span:first-child { color:var(--dim); }
+.kv span:last-child { font-family:ui-monospace,monospace; }
+
+.btn { width:100%; padding:13px; border:none; border-radius:10px; font-size:15px; font-weight:600;
+       background:var(--accent); color:#fff; margin-top:12px; cursor:pointer; }
+.btn:disabled { opacity:.45; }
+.btn.secondary { background:var(--line); color:var(--text); }
+.btn.ghost { background:none; border:1px solid var(--line); color:var(--dim); font-size:13px; padding:10px; }
+
+.toast { position:fixed; left:50%; bottom:calc(24px + env(safe-area-inset-bottom));
+         transform:translateX(-50%); background:var(--ok); color:#04140c; padding:11px 22px;
+         border-radius:9px; font-size:14px; font-weight:600; display:none; z-index:99; max-width:85%; }
+.toast.error { background:var(--bad); color:#fff; }
+
+/* 开关：checkbox + slider 结构（index 用）。tune 的 div 版开关在页面内覆盖同名类 */
+.switch { position:relative; display:inline-block; width:44px; height:25px; flex:none; }
+.switch input { opacity:0; width:0; height:0; }
+.slider { position:absolute; inset:0; background:var(--line); border-radius:25px;
+          transition:background .18s; cursor:pointer; }
+.slider::before { content:""; position:absolute; width:19px; height:19px; left:3px; top:3px;
+                  background:#fff; border-radius:50%; transition:transform .18s; }
+.switch input:checked + .slider { background:var(--accent); }
+.switch input:checked + .slider::before { transform:translateX(19px); }
+.switch input:disabled + .slider { opacity:.4; cursor:default; }
+
+/* 档位。chip.danger 是破坏性档（如 Swapfile 的删除），常红，选中时红框 */
+.chips { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
+.chip { padding:8px 14px; border-radius:9px; background:var(--line); color:var(--dim);
+        font-size:13px; font-family:ui-monospace,monospace; cursor:pointer;
+        border:1px solid transparent; transition:.15s; }
+.chip.on { background:rgba(91,140,255,.16); color:var(--accent); border-color:var(--accent); }
+.chips.off { opacity:.4; pointer-events:none; }
+.chip.danger { background:rgba(232,92,92,.12); color:var(--bad); }
+.chip.danger.on { background:rgba(232,92,92,.24); border-color:var(--bad); }
+
+/* 可编辑键值行（调优页）：左侧名称/路径/当前值，右侧数字输入或开关 */
+.row { display:flex; align-items:center; justify-content:space-between; gap:10px;
+       padding:10px 0; border-bottom:1px solid var(--line); }
+.row:last-child { border-bottom:none; }
+.row > div:first-child { min-width:0; flex:1; }
+.name { font-size:14px; }
+.path { font-size:10px; color:var(--dim); font-family:ui-monospace,monospace;
+        margin-top:2px; word-break:break-all; }
+.cur { font-size:11px; color:var(--dim); margin-top:2px; }
+.unit { font-size:12px; color:var(--dim); margin-left:6px; }
+.row input[type=number] { width:104px; padding:8px 10px; border:1px solid var(--line);
+       border-radius:8px; background:#0d1117; color:var(--text); font-size:14px;
+       font-family:ui-monospace,monospace; text-align:right; flex:none; }
+.row input[type=number]:focus { outline:none; border-color:var(--accent); }
+
+@keyframes spin { to { transform:rotate(360deg); } }
+
+/* 深色日志/输出窗：等宽字体、独立滚动条（monitor 的击杀记录、log 页条目共用） */
+pre, .logwin { background:#0d1117; border-radius:8px; padding:10px; font-size:11px;
+  line-height:1.6; max-height:220px; overflow:auto; white-space:pre-wrap;
+  word-break:break-all; color:var(--dim); font-family:ui-monospace,monospace; }
+
+/* 注水式拖拽条（音量/亮度条风格）。用法：
+   <input type="range" class="fill-slider" style="--p:40%">
+   拖动时把 --p 更新为 value/max*100% 即可。--fill-gap 是白线与水线的间距。 */
+.fill-slider { -webkit-appearance:none; appearance:none; width:100%; height:36px;
+               background:transparent; cursor:pointer; }
+.fill-slider::-webkit-slider-runnable-track { height:36px; border-radius:10px;
+  background:linear-gradient(to right,
+    var(--accent) calc(var(--p, 0%) - var(--fill-gap, 2px)),
+    var(--line) calc(var(--p, 0%) - var(--fill-gap, 2px))); }
+.fill-slider::-webkit-slider-thumb { -webkit-appearance:none; width:4px; height:42px;
+  margin-top:-3px; margin-left:var(--fill-gap, 2px); border-radius:2px; background:#fff;
+  box-shadow:0 0 3px rgba(0,0,0,.35); }
+.fill-slider::-moz-range-track { height:36px; border-radius:10px;
+  background:linear-gradient(to right,
+    var(--accent) calc(var(--p, 0%) - var(--fill-gap, 2px)),
+    var(--line) calc(var(--p, 0%) - var(--fill-gap, 2px))); }
+.fill-slider::-moz-range-thumb { width:4px; height:42px; margin-left:var(--fill-gap, 2px);
+  border-radius:2px; background:#fff; border:none; box-shadow:0 0 3px rgba(0,0,0,.35); }

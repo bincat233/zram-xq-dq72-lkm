@@ -59,3 +59,58 @@ min_ttl_ms=1000
 # zram 占用内存的上限（MB）。留空 = 不限制。
 # 超过后已压缩页面会回退到磁盘 swap —— 本机没有 writeback 分区，慎设。
 zram_mem_limit=
+
+# ---------------------------------------------------------------------------
+# swapfile（由 apply_swapfile.sh 应用，与 zram 互相独立）
+# 文件固定在 /data/swap.img。创建时 pin 成不可移动并按 f2fs section 对齐，
+# 保证 swapon 一次通过且不被 GC 搬移。
+# ---------------------------------------------------------------------------
+
+# 文件大小，单位 GB。
+#   留空  不干预（默认，模块不创建也不删除任何文件）
+#   0     删除 /data/swap.img（同时会 swapoff）
+#   1-N   确保文件存在且为 N GB（改大小 = 重建，丢 swap 数据）
+swapfile_size=
+
+# 挂载开关。
+#   留空  不干预（文件保留在盘上，不挂载）
+#   1     确保已 swapon（文件缺失或大小不符时按 swapfile_size 先建）
+#   0     确保已 swapoff（文件保留）
+swapfile_enable=
+
+# swapon 优先级，默认 32700 —— 必须低于 zram 的 32758，内核先用 zram 再用文件。
+swapfile_prio=32700
+
+# ---------------------------------------------------------------------------
+# lmkd（低内存杀进程守护，由 apply_lmkd.sh 应用，全部留空 = 不干预）
+# 阈值走 persist.device_config.lmkd_native.*，lmkd 运行中实时生效；
+# 模式切换改 ro.lmk.* 后会 ctl.restart lmkd。
+# ---------------------------------------------------------------------------
+
+# 1 = PSI 模式（按真实内存停顿判压），0 = minfree 阈值线模式（出厂）。
+# 用了 swap 之后"剩余内存"会失真，PSI 模式通常更配。
+lmkd_use_psi=
+
+# partial 停顿判压阈值（ms）。越小越敏感、越早杀后台。AOSP 默认 70。
+lmkd_psi_partial_stall_ms=
+
+# complete 停顿判压阈值（ms）。AOSP 默认 700。
+lmkd_psi_complete_stall_ms=
+
+# swap 剩余量的"耗尽"线（%）。低于此值 lmkd 认为交换空间吃紧。AOSP 默认 25。
+lmkd_swap_free_low_pct=
+
+# refault（换回后又换出）抖动杀进程阈值。出厂 device_config 已设 critical=300。
+# 开 swapfile 后 refault 会变多，觉得杀后台变频繁可调大。
+lmkd_thrashing_limit=
+
+# ---------------------------------------------------------------------------
+# 内存时序采集（monitor_daemon.sh，monitor 页的开关控制）
+# ---------------------------------------------------------------------------
+
+# 1 = 开机启动后台采样循环，追加写模块目录 monitor.log（超 512KB 自动截断保留尾部）。
+# 留空或 0 = 不采集。
+monitor_capture=
+
+# 采样间隔（秒），默认 10。每轮重读，改完对运行中的循环即生效。
+monitor_interval_sec=10

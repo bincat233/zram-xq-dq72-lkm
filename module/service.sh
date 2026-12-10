@@ -9,23 +9,22 @@
 # 不做多余的 mkswap/swapon —— 那些交给系统的 init.qcom.post_boot.sh。
 
 MODDIR=${0%/*}
-CONF="$MODDIR/config.conf"
+[ -d "$MODDIR" ] || MODDIR=.
+M=$MODDIR
+. "$M/lib.sh"
 LOG="$MODDIR/service.log"
-log() { echo "$(date '+%m-%d %H:%M:%S') $*" >> "$LOG"; }
-
-conf_get() {
-    [ -f "$CONF" ] || return 1
-    sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$CONF" \
-        | tail -n 1 | tr -d ' \r'
-}
-
-if [ -x /system/bin/swapoff ]; then
-    SWAPOFF=/system/bin/swapoff
-else
-    SWAPOFF=/vendor/bin/swapoff
-fi
+init_swap_tools
 
 log "=== service start ==="
+
+# --- 0. swapfile 对齐（与 zram 互相独立，zram_disabled 时照常执行） ---
+[ -f "$MODDIR/apply_swapfile.sh" ] && sh "$MODDIR/apply_swapfile.sh" auto 2>>"$LOG"
+
+# --- 0b. lmkd 模式与阈值（设备配置实时生效，模式切换会重启 lmkd） ---
+[ -f "$MODDIR/apply_lmkd.sh" ] && sh "$MODDIR/apply_lmkd.sh" auto 2>>"$LOG"
+
+# --- 0c. 内存时序采集（monitor_capture=1 时启动后台循环，自带 pidfile 防重入） ---
+[ -f "$MODDIR/monitor_daemon.sh" ] && sh "$MODDIR/monitor_daemon.sh" start 2>>"$LOG"
 
 # --- 1. 关闭虚拟内存 ---
 if [ "$(conf_get zram_disabled)" = "1" ]; then

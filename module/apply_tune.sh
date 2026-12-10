@@ -5,9 +5,9 @@
 # 只管内核 VM 参数，不碰 zram 的算法和大小 —— 那些归 apply_zram.sh。
 
 M=${0%/*}
-CONF="$M/config.conf"
+[ -d "$M" ] || M=.
+. "$M/lib.sh"
 LOG="$M/tune.log"
-log() { echo "$(date '+%m-%d %H:%M:%S') $*" >> "$LOG"; }
 
 [ -f "$CONF" ] || { log "no config.conf"; exit 0; }
 
@@ -19,6 +19,7 @@ while IFS='=' read -r key val; do
     case "$key" in
         '#'*) continue ;;
         comp_algorithm|zram_size|zram_disabled) continue ;;
+        lmkd_*) continue ;;   # 归 apply_lmkd.sh
         swappiness)              path=/proc/sys/vm/swappiness ;;
         min_free_kbytes)         path=/proc/sys/vm/min_free_kbytes ;;
         vfs_cache_pressure)      path=/proc/sys/vm/vfs_cache_pressure ;;

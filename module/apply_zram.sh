@@ -20,20 +20,9 @@ case "$0" in
     *)   M=$(cd "$(dirname "$(command -v "$0" 2>/dev/null || echo .)")" 2>/dev/null && pwd) ;;
 esac
 [ -d "$M" ] || M=.
-CONF="$M/config.conf"
+. "$M/lib.sh"
 LOG="$M/apply_zram.log"
-log() { echo "$(date '+%m-%d %H:%M:%S') $*" >> "$LOG"; }
-
-# BusyBox 的 swapon 不认 -p，必须用 toybox 的
-if [ -x /system/bin/swapon ]; then
-    SWAPON=/system/bin/swapon
-    SWAPOFF=/system/bin/swapoff
-    MKSWAP=/system/bin/mkswap
-else
-    SWAPON=/vendor/bin/swapon
-    SWAPOFF=/vendor/bin/swapoff
-    MKSWAP=/vendor/bin/mkswap
-fi
+init_swap_tools
 
 ZRAM=/sys/block/zram0
 DEV=/dev/block/zram0
@@ -77,32 +66,6 @@ EOF
 }
 
 # ---------- 配置读写 ----------
-
-# 读配置项。config.conf 不存在时返回空。
-conf_get() {
-    [ -f "$CONF" ] || return 1
-    sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$CONF" \
-        | tail -n 1 | tr -d ' \r'
-}
-
-# 写配置项：已有则替换，没有则追加。值为空字符串时保留键（表示不干预）。
-conf_set() {
-    _k=$1; _v=$2
-    [ -f "$CONF" ] || : > "$CONF"
-    if grep -q "^[[:space:]]*${_k}[[:space:]]*=" "$CONF" 2>/dev/null; then
-        _tmp="$CONF.tmp.$$"
-        _k="$_k" _v="$_v" awk '
-            BEGIN { k = ENVIRON["_k"]; v = ENVIRON["_v"]; done = 0 }
-            $0 ~ "^[[:space:]]*" k "[[:space:]]*=" && !done {
-                print k "=" v; done = 1; next
-            }
-            { print }
-            END { if (!done) print k "=" v }
-        ' "$CONF" > "$_tmp" && mv -f "$_tmp" "$CONF"
-    else
-        printf '%s=%s\n' "$_k" "$_v" >> "$CONF"
-    fi
-}
 
 show_conf() {
     echo "--- config.conf ($CONF) ---"
@@ -275,7 +238,10 @@ SETS=""
 # config.conf 里允许出现的键。--set 只认这些，避免写进垃圾。
 KNOWN_KEYS="comp_algorithm zram_size zram_disabled zram_size_choices swappiness \
 min_free_kbytes vfs_cache_pressure dirty_ratio dirty_background_ratio lru_gen \
-min_ttl_ms zram_mem_limit"
+min_ttl_ms zram_mem_limit swapfile_size swapfile_enable swapfile_prio \
+lmkd_use_psi lmkd_psi_partial_stall_ms lmkd_psi_complete_stall_ms \
+lmkd_swap_free_low_pct lmkd_thrashing_limit \
+monitor_capture monitor_interval_sec"
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -291,6 +257,7 @@ while [ $# -gt 0 ]; do
         -n|--no-live) LIVE=0; shift ;;
         -c|--show)    ACTION=show; shift ;;
         -h|--help)    usage; exit 0 ;;
+        --status)     ACTION=show; shift ;;   # 与其他脚本一致的别名，同 --show
         *)            echo "ERR:未知参数 $1"; usage >&2; exit 1 ;;
     esac
 done

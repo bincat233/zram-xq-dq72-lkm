@@ -4,42 +4,12 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>内存调优</title>
+<link rel="stylesheet" href="style.css">
 <style>
-  :root{--bg:#12141a;--card:#1b1e26;--line:#2a2e39;--text:#e6e8ee;--dim:#8b91a1;
-        --accent:#5b8cff;--ok:#3ecf8e;--bad:#e85c5c;--warn:#e8b931}
-  *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-  body{font-family:-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text);
-       padding:16px;padding-bottom:calc(16px + env(safe-area-inset-bottom));max-width:640px;margin:0 auto;font-size:15px}
-  h1{font-size:17px;font-weight:600;margin-bottom:6px}
-  .sub{font-size:12px;color:var(--dim);margin-bottom:16px;line-height:1.6}
-  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px}
-  .row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
-  .row:last-child{border-bottom:none}
-  .name{font-size:14px}
-  .path{font-size:10px;color:var(--dim);font-family:ui-monospace,monospace;margin-top:2px}
-  .cur{font-size:11px;color:var(--dim);margin-top:2px}
-  input[type=number]{width:104px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;
-       background:#0d1117;color:var(--text);font-size:14px;font-family:ui-monospace,monospace;text-align:right}
-  input[type=number]:focus{outline:none;border-color:var(--accent)}
-  .unit{font-size:12px;color:var(--dim);margin-left:6px}
-  .switch{width:46px;height:26px;border-radius:13px;background:var(--line);position:relative;
-          cursor:pointer;transition:background .2s;flex:none}
-  .switch.on{background:var(--accent)}
-  .switch::after{content:'';position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;
-                 background:#fff;transition:transform .2s}
-  .switch.on::after{transform:translateX(20px)}
-  .btn{width:100%;padding:13px;border:none;border-radius:10px;font-size:15px;font-weight:600;
-       background:var(--accent);color:#fff;margin-top:12px;cursor:pointer}
-  .btn:disabled{opacity:.45}
-  .btn.secondary{background:var(--line);color:var(--text)}
-  .btn.ghost{background:none;border:1px solid var(--line);color:var(--dim);font-size:13px;padding:9px}
-  .toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);
-         background:var(--ok);color:#04140c;padding:11px 22px;border-radius:9px;font-size:14px;
-         font-weight:600;display:none;z-index:99;max-width:85%}
-  .toast.error{background:var(--bad);color:#fff}
-  .hint{font-size:11px;color:var(--dim);line-height:1.7;margin-top:6px}
-  .warnbox{font-size:12px;color:var(--warn);background:rgba(232,185,49,.08);border:1px solid rgba(232,185,49,.25);
-           border-radius:8px;padding:10px;margin-bottom:12px;line-height:1.7}
+  /* 本页组件 */
+  h1 { margin-bottom:6px; }
+  .warnbox { font-size:12px; color:var(--warn); background:rgba(232,185,49,.08); border:1px solid rgba(232,185,49,.25);
+           border-radius:8px; padding:10px; margin-bottom:12px; line-height:1.7; }
 </style>
 </head>
 <body>
@@ -47,7 +17,7 @@
 <div class="sub">改完点「立即应用」生效。想开机自动应用，点「保存为默认」。</div>
 
 <div class="warnbox">
-  swappiness / min_free_kbytes 改动会立刻影响系统行为。
+  本页改动仅作编辑，点「立即应用」才提交；提交后立刻影响系统行为。
   建议一次只改一项，观察一段时间再改下一项。
 </div>
 
@@ -60,26 +30,13 @@
 
 <div class="toast" id="toast"></div>
 
+<script src="common.js"></script>
 <script>
 (function(){
   'use strict';
-  var MOD='/data/adb/modules/zram_xq_dq72';
-  var CB=0;
 
-  function exec(cmd){
-    return new Promise(function(resolve,reject){
-      if(!window.ksu||typeof window.ksu.exec!=='function'){reject(new Error('ksu 不可用'));return}
-      var n='cb'+(++CB);
-      var done=false;
-      var t=setTimeout(function(){if(done)return;done=true;resolve({errno:-2,stdout:'',stderr:'timeout'})},8000);
-      window[n]=function(e,o,s){if(done)return;done=true;clearTimeout(t);
-        try{delete window[n]}catch(x){}
-        resolve({errno:Number(e),stdout:o||'',stderr:s||''})};
-      try{window.ksu.exec(cmd,'{}',n)}catch(e){clearTimeout(t);reject(e)}
-    });
-  }
-
-  // 每项配置：key 用于存默认值，path 目标文件，def 原厂默认
+  // 每项配置：key 用于存默认值，path 目标文件（prop 项则为属性名），def 原厂默认。
+  // kind: 'num' 数字输入；'switch' 开关，配 onVal/offVal（写入值），isOn(v) 判亮。
   var ITEMS=[
     {key:'swappiness',   path:'/proc/sys/vm/swappiness',          name:'swappiness',
      hint:'越高越倾向把应用内存换到 zram。100 是默认，降低可减少应用重载', def:100, min:0, max:200},
@@ -91,26 +48,35 @@
      hint:'超过后写入会被阻塞。默认 20', def:20, min:1, max:90},
     {key:'dirty_background_ratio', path:'/proc/sys/vm/dirty_background_ratio', name:'后台回写阈值 (%)',
      hint:'超过后台开始异步回写。默认 10', def:10, min:1, max:50},
-    {key:'lru_gen', path:'/sys/kernel/mm/lru_gen/enabled',        name:'MGLRU',
-     hint:'多代 LRU，比传统 LRU 更准确挑冷页。3 = 启用 + memcg 统计', def:'0x0000', hex:true},
+    {key:'lru_gen', path:'/sys/kernel/mm/lru_gen/enabled',        name:'MGLRU', kind:'switch',
+     onVal:'3', offVal:'0x0000', isOn:function(v){return !!v && v!=='0x0000' && v!=='0';},
+     hint:'多代 LRU，比传统 LRU 更准确挑冷页。开 = 启用 + memcg 统计', def:'0x0000'},
     {key:'min_ttl_ms', path:'/sys/kernel/mm/lru_gen/min_ttl_ms',  name:'MGLRU 最小存活',
      hint:'单位毫秒。刚访问过的页在这段时间内不淘汰，减少抖动', def:0, min:0, max:10000},
     {key:'zram_mem_limit', path:'/sys/block/zram0/mem_limit',     name:'zram 内存上限',
-     hint:'限制 zram 占用物理内存的上限。空 = 不限制', def:'', optional:true}
+     hint:'限制 zram 占用物理内存的上限。空 = 不限制', def:'', optional:true},
+    {key:'lmkd_use_psi', prop:'ro.lmk.use_psi', name:'LMKD PSI 模式', kind:'switch',
+     onVal:'1', offVal:'0', isOn:function(v){return v==='1';},
+     hint:'1 = 按真实内存停顿判压（配 swap 更准），0/空 = 出厂 minfree 阈值线。切换会重启 lmkd', def:''},
+    {key:'lmkd_psi_partial_stall_ms', prop:'persist.device_config.lmkd_native.psi_partial_stall_ms',
+     name:'LMKD partial 停顿阈值', hint:'单位 ms。越小越早杀后台。AOSP 默认 70', def:70, optional:true},
+    {key:'lmkd_psi_complete_stall_ms', prop:'persist.device_config.lmkd_native.psi_complete_stall_ms',
+     name:'LMKD complete 停顿阈值', hint:'单位 ms。AOSP 默认 700', def:700, optional:true},
+    {key:'lmkd_swap_free_low_pct', prop:'persist.device_config.lmkd_native.swap_free_low_percentage',
+     name:'LMKD swap 耗尽线 (%)', hint:'swap 剩余低于此百分比时 lmkd 认为吃紧。AOSP 默认 25', def:25, optional:true},
+    {key:'lmkd_thrashing_limit', prop:'persist.device_config.lmkd_native.thrashing_limit',
+     name:'LMKD refault 阈值', hint:'换回后又换出的比例超过它就杀。开 swapfile 后 refault 变多，杀后台频繁可调大', def:100, optional:true}
   ];
 
-  function toast(m,err){
-    var t=document.getElementById('toast');
-    t.textContent=m;t.className=err?'toast error':'toast';t.style.display='block';
-    clearTimeout(t._h);t._h=setTimeout(function(){t.style.display='none'},2800);
-  }
+  function isSwitch(it){ return it.kind === 'switch'; }
 
   function row(it){
     var d=document.createElement('div');
     d.className='row';
     var right;
-    if(it.hex){
-      right='<label class="switch" id="sw_'+it.key+'"></label>';
+    if(isSwitch(it)){
+      right='<label class="switch"><input type="checkbox" id="sw_'+it.key+'">'+
+            '<span class="slider"></span></label>';
     }else{
       right='<input type="number" id="in_'+it.key+'" placeholder="'+(it.def||'')+'">'+
             (it.key==='min_free_kbytes'?'<span class="unit">KB</span>':
@@ -118,7 +84,7 @@
              it.key==='zram_mem_limit'?'<span class="unit">MB</span>':'');
     }
     d.innerHTML='<div><div class="name">'+it.name+'</div>'+
-                '<div class="path">'+it.path+'</div>'+
+                '<div class="path">'+(it.prop || it.path || '')+'</div>'+
                 '<div class="cur" id="cur_'+it.key+'">—</div>'+
                 '<div class="path" style="margin-top:4px;opacity:.75">'+it.hint+'</div></div>'+
                 '<div style="display:flex;align-items:center;flex:none">'+right+'</div>';
@@ -131,18 +97,15 @@
     ITEMS.forEach(function(it){list.appendChild(row(it))});
 
     ITEMS.forEach(function(it){
-      exec('cat '+it.path).then(function(r){
+      exec(it.prop ? ('getprop '+it.prop) : ('cat '+it.path)).then(function(r){
         var v=(r.stdout||'').trim();
+        if(it.prop && !v) v='（未设置，走默认）';
         document.getElementById('cur_'+it.key).textContent='当前：'+(v||'—');
-        if(it.hex){
-          var on=v&&v!=='0x0000'&&v!=='0';
-          document.getElementById('sw_'+it.key).classList.toggle('on',!!on);
-          document.getElementById('sw_'+it.key).addEventListener('click',function(){
-            this.classList.toggle('on');
-          });
+        if(isSwitch(it)){
+          document.getElementById('sw_'+it.key).checked = it.isOn(v);
         }else{
           var inp=document.getElementById('in_'+it.key);
-          if(!inp.value) inp.value=v;
+          if(inp && !inp.value && !it.prop) inp.value=v;
         }
       });
     });
@@ -159,8 +122,9 @@
       Object.keys(conf).forEach(function(k){
         var inp=document.getElementById('in_'+k);
         if(inp) inp.value=conf[k];
+        var it=ITEMS.filter(function(i){return i.key===k;})[0];
         var sw=document.getElementById('sw_'+k);
-        if(sw) sw.classList.toggle('on',conf[k]==='1');
+        if(sw && it && isSwitch(it)) sw.checked = it.isOn(conf[k]);
       });
     });
   }
@@ -168,9 +132,9 @@
   function collect(){
     var out=[];
     ITEMS.forEach(function(it){
-      if(it.hex){
-        var on=document.getElementById('sw_'+it.key).classList.contains('on');
-        out.push({it:it,val:on?'3':'0x0000'});
+      if(isSwitch(it)){
+        var on=document.getElementById('sw_'+it.key).checked;
+        out.push({it:it,val:on?it.onVal:it.offVal});
       }else{
         var v=document.getElementById('in_'+it.key).value.trim();
         out.push({it:it,val:v});
@@ -180,13 +144,19 @@
   }
 
   function applyVals(vals){
-    var cmds=[];
-    vals.forEach(function(o){
-      if(o.val==='')return;
+    // lmkd 项走 apply_lmkd.sh（prop + 可能重启 lmkd），其余照旧 echo 到内核节点
+    var prop=vals.filter(function(o){return o.it.prop && o.val!=='';});
+    var kern=vals.filter(function(o){return !o.it.prop && o.val!=='';});
+    var cmds=kern.map(function(o){
       var v=o.val;
       if(o.it.key==='zram_mem_limit') v=(parseInt(v,10)*1024*1024)+'';
-      cmds.push('echo '+v+' > '+o.it.path);
+      return 'echo '+v+' > '+o.it.path;
     });
+    if(prop.length){
+      var args=prop.map(function(o){return ' '+o.it.key+'='+o.val;}).join('');
+      cmds.push('/system/bin/sh '+MOD+'/apply_lmkd.sh set'+args);
+    }
+    if(!cmds.length) return Promise.resolve({errno:0,stdout:'',stderr:''});
     return exec(cmds.join('; '));
   }
 
@@ -207,7 +177,7 @@
     var args=[];
     vals.forEach(function(o){
       if(o.val==='') return;
-      var v= o.it.hex?(o.val==='3'?'1':'0'):o.val;
+      var v=o.val;
       if(!/^[0-9A-Za-z_.-]+$/.test(String(v))) return;
       args.push('-t '+o.it.key+'='+v);
     });
@@ -224,7 +194,7 @@
   document.getElementById('reset').addEventListener('click',function(){
     if(!confirm('恢复为原厂默认值？')) return;
     ITEMS.forEach(function(it){
-      if(it.hex) document.getElementById('sw_'+it.key).classList.toggle('on',false);
+      if(isSwitch(it)) document.getElementById('sw_'+it.key).checked = it.isOn(it.onVal);
       else document.getElementById('in_'+it.key).value=it.def;
     });
     toast('已填入原厂值，点「立即应用」生效');

@@ -106,6 +106,74 @@ apply_zram.sh --help
 所有 MB/GB 到字节的换算都走 `awk`（双精度），容量比较用字符串判断。
 修改这一块时别图省事写回 `$(( ))`。
 
+## CLI / AI 接口一览
+
+WebUI 的每个功能都有等价 CLI（模块目录 = `/data/adb/modules/zram_xq_dq72`，下称 `$D`），
+供 shell、adb 或 AI 工作流直接调用。输出约定：成功 `SAVED:` / `OK...`，失败 `ERR:原因`。
+
+```sh
+D=/data/adb/modules/zram_xq_dq72
+
+# zram：算法 / 容量 / 开关（-l 立即生效，会清空 zram swap；不带 -l 只写配置）
+sh $D/apply_zram.sh -a lz4kd -s 6 -l        # 一起改，只 reset 一次
+sh $D/apply_zram.sh -d -l                   # 关闭虚拟内存；-e -l 恢复
+sh $D/apply_zram.sh --show                  # 配置 + 实际状态
+
+# 内核 VM 参数：-t 写配置，apply_tune.sh 立即生效（二者可独立使用）
+sh $D/apply_zram.sh -t swappiness=125 -t lru_gen=1
+sh $D/apply_tune.sh
+
+# swapfile：0=删文件，N=GB；--live 立即生效（改大小重建，丢 swap 数据）
+sh $D/apply_swapfile.sh --size 6 --on --prio 32700 --live
+sh $D/apply_swapfile.sh --size 0 --live     # swapoff 并删除
+sh $D/apply_swapfile.sh --status
+
+# lmkd：模式与阈值（阈值实时生效；模式切换会重启 lmkd）
+sh $D/apply_lmkd.sh set lmkd_use_psi=1 lmkd_psi_partial_stall_ms=100
+sh $D/apply_lmkd.sh status                  # 配置 + 实际属性值
+
+# 内存时序采集（key=value 日志，schema 见 monitor.log 首行注释）
+sh $D/apply_zram.sh -t monitor_capture=1 monitor_interval_sec=10
+sh $D/monitor_daemon.sh start|stop|status   # start 前需 capture=1
+```
+
+状态查询统一用 `--status`（zram 的 `--show` 是同义旧名，保留兼容）。
+
+GUI 与 CLI 混用：两边写同一个 `config.conf`（原子写入，最后完成者生效）。
+CLI 改完配置后，WebUI 点刷新或重开页面即可看到新值；GUI 里未提交的编辑不会被轮询覆盖。
+
+配置真值统一在 `$D/config.conf`；`config.conf.example` 是模板与字段说明，
+`scripts/check-keys.sh` 校验两者与处理脚本一致。
+
+## Swapfile
+
+在 zram 之外可选挂一个文件 swap：`/data/swap.img`，由 `apply_swapfile.sh` 管理，
+与 zram 互相独立（关虚拟内存不影响 swapfile，反之亦然）。
+
+配置键（`config.conf`，全部留空 = 不干预）：
+
+| 键 | 说明 |
+|---|---|
+| `swapfile_size` | 文件大小 GB。`0` = 删除文件；`N` = 确保存在且 N GB（改大小重建，丢 swap 数据） |
+| `swapfile_enable` | `1` = 确保 swapon（文件缺失先建）；`0` = 确保 swapoff（文件保留） |
+| `swapfile_prio` | swapon 优先级，默认 `32700`，须低于 zram 的 `32758` |
+
+创建走内核推荐的 f2fs swapfile 姿势：`create → ioctl(F2FS_IOC_SET_PIN_FILE) → fallocate`，
+大小向上取整到 2MB section。pin 过的文件不被 GC 搬移，swapon 直接通过对齐检查。
+这需要模块自带的静态 `bin/f2fs_io`（上游 f2fs-tools 固定 commit 编译，
+构建时自动完成，需要 NDK——GitHub runner 和本机 Android SDK 都有）。
+`f2fs_io` 缺失时退回纯 fallocate，靠内核 aligned-write 迁移兜底（首次 swapon 慢，文件可能被 GC 搬走）。
+
+```sh
+apply_swapfile.sh --size 4 --on --prio 32700 --live   # 建 4GB 并挂载，立即生效
+apply_swapfile.sh --size 0 --live                     # swapoff 并删除文件
+apply_swapfile.sh --off                               # 只卸载，文件保留
+apply_swapfile.sh --status                            # 查看配置与实际状态
+```
+
+开机时 `service.sh` / 热安装后 `hot_apply.sh` 调用 `apply_swapfile.sh auto`
+按配置对齐实际状态；WebUI 主页有 Swapfile 卡片（档位/开关/优先级）。
+
 ## 构建
 
 需要 docker 或 podman。
@@ -116,6 +184,16 @@ apply_zram.sh --help
 ```
 
 产物在 `dist/zram-xq-dq72-<version>-<kmi>.zip`。
+
+开发辅助（本机 + adb 连着设备时）：
+
+```sh
+scripts/dev-push.sh     # module/ 整体推到设备模块目录并修权限，改完脚本一步生效
+scripts/check-keys.sh   # 校验 config.conf.example 与各脚本认的键一致，build.sh 会自动跑
+```
+
+模块脚本共享 `module/lib.sh`（conf 读写 / 日志 / swap 工具探测 / set_prop）；
+WebUI 三页共享 `webroot/common.js`（exec / toast / parseConf）。改公共文件要全页面回归。
 
 ### 为什么用 DDK 镜像
 

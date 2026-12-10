@@ -42,6 +42,9 @@ fi
 SHA="$(git -C "$SRC" rev-parse --short HEAD)"
 echo "upstream $UPSTREAM_REF @ $SHA"
 
+# 配置键登记校验：漏一边直接构建失败
+bash "$ROOT/scripts/check-keys.sh"
+
 # ------------------------------------------- 补 lz4k_oplus 的编译告警选项 ---
 # 上游没给 lz4k_oplus 加 -Wno-declaration-after-statement，内核以 -Werror 编译会
 # 失败，所以官方 release 里没有这个模块（build_modules.sh 单模块失败只记 warning）。
@@ -53,6 +56,40 @@ elif git -C "$SRC" apply "$PATCH" 2>/dev/null; then
 else
     echo "WARN: patch did not apply; lz4k_oplus may fail to build" >&2
 fi
+
+# --------------------------------------------------- 编 f2fs_io（swapfile 用）---
+# 模块创建 /data/swap.img 时需要 f2fs_io 做 pin + fallocate（内核推荐的
+# f2fs swapfile 姿势）。上游只发源码，这里固定 commit 静态编一个 aarch64 二进制。
+# GitHub runner 和本机都靠 NDK 的 clang；找不到就报错（swapfile 功能缺它不可）。
+F2FS_TOOLS_REF="${F2FS_TOOLS_REF:-a8102890b2581b6b4bb47e1df25a413e9d4788bd}"
+F2FS_SRC="$WORK/f2fs-tools"
+
+if [ -d "$F2FS_SRC/.git" ]; then
+    git -C "$F2FS_SRC" fetch -q --depth 1 origin "$F2FS_TOOLS_REF"
+    git -C "$F2FS_SRC" checkout -q FETCH_HEAD
+else
+    git clone -q https://git.kernel.org/pub/scm/linux/kernel/git/jaegeuk/f2fs-tools.git "$F2FS_SRC"
+    git -C "$F2FS_SRC" fetch -q --depth 1 origin "$F2FS_TOOLS_REF"
+    git -C "$F2FS_SRC" checkout -q FETCH_HEAD
+fi
+
+echo "building f2fs_io @ $(git -C "$F2FS_SRC" rev-parse --short HEAD)"
+F2FS_CC=""
+for ndk in "${ANDROID_NDK_LATEST_HOME:-}" "${ANDROID_NDK_HOME:-}" \
+           "$HOME/Android/Sdk/ndk/"*; do
+    cc="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android35-clang"
+    [ -x "$cc" ] && { F2FS_CC="$cc"; break; }
+done
+[ -n "$F2FS_CC" ] || { echo "abort: NDK clang not found for f2fs_io" >&2; exit 1; }
+
+# -O2 -static：模块目录在 /data/adb 下，不能依赖任何动态库。
+# -D 文件偏移 64 位：swapfile 可能超过 2GB。
+"$F2FS_CC" -O2 -static -D_FILE_OFFSET_BITS=64 \
+    -I"$F2FS_SRC/include" \
+    -o "$OUT/f2fs_io-aarch64" \
+    "$F2FS_SRC/tools/f2fs_io/f2fs_io.c"
+strip_bin="$(dirname "$F2FS_CC")/llvm-strip"
+[ -x "$strip_bin" ] && "$strip_bin" "$OUT/f2fs_io-aarch64"
 
 # --------------------------------------------------------------- 编译 ---
 ENGINE="$(command -v docker || command -v podman)"
@@ -91,15 +128,36 @@ STAGE="$WORK/stage"
 if [ -d "$STAGE" ]; then
     mv "$STAGE" "$WORK/stage.old.$$" 2>/dev/null || rm -rf "$STAGE"
 fi
-mkdir -p "$STAGE/ko"
-cp "$ROOT/module/module.prop" "$ROOT/module/post-fs-data.sh" \
-   "$ROOT/module/service.sh" "$ROOT/module/uninstall.sh" \
-   "$ROOT/module/customize.sh" "$ROOT/module/config.conf.example" \
-   "$ROOT/module/hot_apply.sh" "$ROOT/module/apply_zram.sh" \
-   "$ROOT/module/apply_tune.sh" "$STAGE/"
+mkdir -p "$STAGE/ko" "$STAGE/bin"
+cp "$OUT/f2fs_io-aarch64" "$STAGE/bin/f2fs_io"
+chmod 755 "$STAGE/bin/f2fs_io"
+# 所有模块脚本统一从 module/*.sh 收，新增脚本不用改这里（check-keys.sh 兜底校验）
+for f in "$ROOT"/module/*.sh; do
+    cp "$f" "$STAGE/"
+done
+cp "$ROOT/module/config.conf.example" "$STAGE/"
+cp "$ROOT/module/icon.png" "$STAGE/"    # KernelSU 管理器列表图标
 chmod 755 "$STAGE"/*.sh
 chmod 644 "$STAGE/config.conf.example"
 cp -r "$ROOT/module/webroot" "$STAGE/webroot"
+
+# WebUI 单文件化：管理器的 WebView 对外部 js/css 的相对加载行为不一，
+# 打包时把 common.js / style.css 内联进各页面，产物不依赖相对资源。
+python3 - "$STAGE/webroot" <<'PYEOF'
+import sys, pathlib
+w = pathlib.Path(sys.argv[1])
+css = (w / 'style.css').read_text()
+js = (w / 'common.js').read_text()
+for page in w.glob('*.html'):
+    s = page.read_text()
+    s = s.replace('<link rel="stylesheet" href="style.css">',
+                  '<style>\n' + css + '\n</style>')
+    s = s.replace('<script src="common.js"></script>',
+                  '<script>\n' + js + '\n</script>')
+    page.write_text(s)
+PYEOF
+# 产物不再引用外部文件；源文件保留供开发，但设备上多余，删掉避免混淆
+rm -f "$STAGE/webroot/common.js" "$STAGE/webroot/style.css"
 cp -r "$ROOT/module/apk" "$STAGE/apk"
 
 missing=0

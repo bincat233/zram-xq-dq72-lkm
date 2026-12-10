@@ -4,38 +4,23 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>内存监控</title>
+<link rel="stylesheet" href="style.css">
 <style>
-  :root{--bg:#12141a;--card:#1b1e26;--line:#2a2e39;--text:#e6e8ee;--dim:#8b91a1;
-        --accent:#5b8cff;--ok:#3ecf8e;--bad:#e85c5c;--warn:#e8b931}
-  *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-  body{font-family:-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text);
-       padding:16px;padding-bottom:calc(16px + env(safe-area-inset-bottom));max-width:640px;margin:0 auto;font-size:15px}
-  h1{font-size:17px;font-weight:600;margin-bottom:4px;display:flex;align-items:center;justify-content:space-between}
-  .sub{font-size:12px;color:var(--dim);margin-bottom:16px}
-  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px}
-  .card h2{font-size:13px;color:var(--dim);font-weight:500;margin-bottom:10px;letter-spacing:.02em}
-  .kv{display:flex;justify-content:space-between;align-items:baseline;padding:7px 0;
-      border-bottom:1px solid var(--line);font-size:14px}
-  .kv:last-child{border-bottom:none}
-  .kv span:first-child{color:var(--dim);font-size:13px}
-  .kv span:last-child{font-family:ui-monospace,monospace}
-  .big{font-size:22px;font-weight:600}
-  .live{width:8px;height:8px;border-radius:50%;background:var(--ok);display:inline-block;
-        margin-right:6px;animation:pulse 2s ease-in-out infinite}
-  .live.off{background:var(--dim);animation:none}
-  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
-  .btn{width:100%;padding:12px;border:1px solid var(--line);border-radius:10px;font-size:14px;
-       background:none;color:var(--text);margin-top:10px;cursor:pointer}
-  .bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden;margin-top:8px}
-  .bar i{display:block;height:100%;background:var(--accent);transition:width .4s}
-  .bar.warn i{background:var(--warn)}
-  .bar.bad i{background:var(--bad)}
-  .toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);
-         background:var(--bad);color:#fff;padding:11px 22px;border-radius:9px;font-size:14px;
-         font-weight:600;display:none;z-index:99;max-width:85%}
-  pre{background:#0d1117;border-radius:8px;padding:10px;font-size:11px;line-height:1.6;
-      max-height:220px;overflow:auto;white-space:pre-wrap;word-break:break-all;color:var(--dim);
-      font-family:ui-monospace,monospace}
+  /* 本页组件 */
+  h1 { margin-bottom:4px; display:flex; align-items:center; justify-content:space-between; }
+  .btn { border:1px solid var(--line); background:none; color:var(--text);
+         font-size:14px; font-weight:400; padding:12px; }
+  .bar { height:8px; background:var(--line); border-radius:4px; overflow:hidden; margin-top:8px; }
+  .bar i { display:block; height:100%; background:var(--accent); transition:width .4s; }
+  .bar.warn i { background:var(--warn); }
+  .bar.bad i { background:var(--bad); }
+  .live { width:8px; height:8px; border-radius:50%; background:var(--ok); display:inline-block;
+          margin-right:6px; animation:pulse 2s ease-in-out infinite; }
+  .live.off { background:var(--dim); animation:none; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.35} }
+  pre { background:#0d1117; border-radius:8px; padding:10px; font-size:11px; line-height:1.6;
+        max-height:220px; overflow:auto; white-space:pre-wrap; word-break:break-all; color:var(--dim);
+        font-family:ui-monospace,monospace; }
 </style>
 </head>
 <body>
@@ -67,6 +52,27 @@
 </div>
 
 <div class="card">
+  <h2>Swapfile（/data/swap.img）</h2>
+  <div class="kv"><span>状态</span><span id="sfState">—</span></div>
+  <div class="kv"><span>大小</span><span id="sfSize">—</span></div>
+  <div class="kv"><span>已用</span><span id="sfUsed">—</span></div>
+  <div class="bar" id="sfBar"><i style="width:0%"></i></div>
+  <div class="kv" style="margin-top:8px"><span>优先级</span><span id="sfPrio">—</span></div>
+</div>
+
+<div class="card">
+  <h2>持续采集</h2>
+  <div class="kv" style="border-bottom:none">
+    <span id="capState">—</span>
+    <label class="switch">
+      <input type="checkbox" id="capOn">
+      <span class="slider"></span>
+    </label>
+  </div>
+  <pre id="capLog" style="max-height:180px">（未开启）</pre>
+</div>
+
+<div class="card">
   <h2>最近的击杀记录</h2>
   <pre id="kills">读取中…</pre>
 </div>
@@ -76,22 +82,11 @@
 
 <div class="toast" id="toast"></div>
 
+<script src="common.js"></script>
 <script>
 (function(){
   'use strict';
-  var CB=0, timer=null, busy=false, paused=false;
-
-  function exec(cmd){
-    return new Promise(function(resolve,reject){
-      if(!window.ksu||typeof window.ksu.exec!=='function'){reject(new Error('ksu 不可用'));return}
-      var n='mc'+(++CB), done=false;
-      var t=setTimeout(function(){if(done)return;done=true;resolve({errno:-2,stdout:'',stderr:'timeout'})},8000);
-      window[n]=function(e,o,s){if(done)return;done=true;clearTimeout(t);
-        try{delete window[n]}catch(x){}
-        resolve({errno:Number(e),stdout:o||'',stderr:s||''})};
-      try{window.ksu.exec(cmd,'{}',n)}catch(e){clearTimeout(t);reject(e)}
-    });
-  }
+  var timer=null, busy=false, paused=false;
 
   function $(id){return document.getElementById(id)}
   function fmt(kb,unit){
@@ -117,7 +112,9 @@
       'echo ---PSI; cat /proc/pressure/memory;' +
       'echo ---ALGO; cat /sys/block/zram0/comp_algorithm;' +
       'echo ---MM; cat /sys/block/zram0/mm_stat;' +
-      'echo ---KILL; logcat -b events -d -t 200 2>/dev/null | grep -i "lmkd.*kill" | tail -8'
+      'echo ---SWAP; grep swap.img /proc/swaps;' +
+      'echo ---KILL; logcat -b events -d -t 200 2>/dev/null | grep -i "lmkd.*kill" | tail -8;' +
+      'echo ---CAP; sh ' + MOD + '/monitor_daemon.sh status; tail -c 2000 ' + MOD + '/monitor.log 2>/dev/null'
     ).then(function(r){
       busy = false;
       var out = r.stdout || '';
@@ -172,9 +169,41 @@
         $('ratio').textContent = compr ? (orig/compr).toFixed(2) + ' ×' : '—';
       }
 
+      // swapfile（/proc/swaps 列：文件名 类型 大小KB 已用KB 优先级）
+      var sf = block('SWAP').trim();
+      var sfLine = sf.split('\n').filter(function(l){ return l.indexOf('/data/swap.img') !== -1; })[0];
+      var sfBar = $('sfBar');
+      if(sfLine){
+        var f = sfLine.trim().split(/\s+/);
+        var sz = +f[2], us = +f[3];
+        $('sfState').textContent = '挂载中';
+        $('sfSize').textContent = fmt(sz);
+        $('sfUsed').textContent = fmt(us);
+        $('sfPrio').textContent = f[4] !== undefined ? f[4] : '—';
+        var pct = sz ? Math.round(us / sz * 100) : 0;
+        sfBar.style.display = '';
+        sfBar.querySelector('i').style.width = pct + '%';
+        sfBar.className = 'bar' + (pct > 90 ? ' bad' : pct > 75 ? ' warn' : '');
+      } else {
+        $('sfState').textContent = '未挂载';
+        $('sfSize').textContent = '—';
+        $('sfUsed').textContent = '—';
+        $('sfPrio').textContent = '—';
+        sfBar.style.display = 'none';
+      }
+
       // 击杀记录
       var kills = block('KILL').trim();
       $('kills').textContent = kills || '（没有击杀记录，或 logcat 不可读）';
+
+      // 持续采集：状态行 + 采样尾部
+      var cap = block('CAP').trim();
+      var capRunning = cap.indexOf('running') === 0;
+      $('capState').textContent = capRunning ? '采集中' : '未开启';
+      $('capOn').checked = capRunning;
+      var capLog = cap.split('\n').slice(1).join('\n').trim();
+      $('capLog').textContent = capRunning ? (capLog || '（尚无采样，等一个间隔）')
+                                           : '（未开启）';
     }).catch(function(e){
       busy = false;
       setState(false);
@@ -187,6 +216,20 @@
     this.textContent = paused ? '继续刷新' : '暂停刷新';
     if(!paused) tick();
     setState(!paused && !busy);
+  });
+
+  // 持续采集开关：写配置 + 立即启停 daemon（无需重启）
+  $('capOn').addEventListener('change', function(){
+    var on = this.checked;
+    var v = on ? '1' : '0';
+    busy = true;
+    exec('/system/bin/sh ' + MOD + '/apply_zram.sh -t monitor_capture=' + v +
+         ' && sh ' + MOD + '/monitor_daemon.sh ' + (on ? 'start' : 'stop')).then(function(r){
+      busy = false;
+      tick();
+      toast(r.errno === 0 ? (on ? '采集已开启' : '采集已关闭')
+                          : '失败: ' + (r.stderr || r.stdout || '未知'));
+    }).catch(function(e){ busy = false; toast(e.message); });
   });
 
   // 首次等待，避开 Nova 首调丢回调

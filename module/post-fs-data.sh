@@ -9,13 +9,9 @@
 # 那一步留给 service.sh —— 因为那时系统已经把 zram 建起来了。
 
 MODDIR=${0%/*}
-CONF="$MODDIR/config.conf"
-
-conf_get() {
-    [ -f "$CONF" ] || return 1
-    sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$CONF" \
-        | tail -n 1 | tr -d ' \r'
-}
+[ -d "$MODDIR" ] || MODDIR=.
+M=$MODDIR
+. "$M/lib.sh"
 
 insmod "$MODDIR/ko/lz4k.ko" 2>/dev/null
 insmod "$MODDIR/ko/lz4kd.ko" 2>/dev/null

@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>WebUI 日志</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  /* 日志页布局：条目窗占满头部之后的剩余空间（覆盖公共 logwin 的 max-height）。
+     body 必须 height 固定（svh 避开移动端地址栏），否则会被内容撑开超出一页 */
+  body { height:100svh; display:flex; flex-direction:column; overflow:hidden; }
+  h1, .sub { flex:none; }
+  body > .card.logwin { flex:1; min-height:0; max-height:none; overflow:auto;
+                        margin-bottom:12px; }
+  .entry { padding:6px 0; border-bottom:1px solid var(--line); font-size:12px;
+           font-family:ui-monospace,monospace; word-break:break-all; line-height:1.5; }
+  .entry.error { color:var(--bad); }
+  .entry .t { color:var(--dim); margin-right:6px; }
+  .switchrow { display:flex; align-items:center; justify-content:space-between; padding:4px 0 10px; }
+  .switchrow .label { margin:0; }
+</style>
+</head>
+<body>
+
+<h1>WebUI 日志</h1>
+<div class="sub">记录所有 exec 调用与脚本错误，存于浏览器 localStorage，最多 300 条。</div>
+
+<div class="card">
+  <div class="switchrow">
+    <span class="label">记录开关（关闭后仍记录错误级条目）</span>
+    <label class="switch">
+      <input type="checkbox" id="logOn">
+      <span class="slider"></span>
+    </label>
+  </div>
+  <button class="btn ghost" id="clear">清空日志</button>
+</div>
+
+<div class="card logwin" id="entries"><div class="label">读取中…</div></div>
+
+<button class="btn ghost" id="copy">复制全部</button>
+<button class="btn ghost" onclick="location.href='index.html'">← 返回</button>
+
+<script src="common.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  function render() {
+    var box = document.getElementById('entries');
+    var logs = getLogs().slice().reverse(); // 最新在上
+    if (!logs.length) { box.innerHTML = '<div class="label">（空。回各页面操作一次再来看）</div>'; return; }
+    box.innerHTML = '';
+    logs.forEach(function (e) {
+      var d = document.createElement('div');
+      d.className = 'entry' + (e.level === 'error' ? ' error' : '');
+      var t = document.createElement('span');
+      t.className = 't';
+      t.textContent = e.t;
+      d.appendChild(t);
+      d.appendChild(document.createTextNode(e.msg));
+      box.appendChild(d);
+    });
+  }
+
+  var cbSeq = 0;
+  function copyAll() {
+    var text = getLogs().map(function (e) {
+      return e.t + ' ' + e.level + ' ' + e.msg;
+    }).join('\n');
+    var name = 'cb' + (++cbSeq);
+    window[name] = function () { try { delete window[name]; } catch (e) {} };
+    // KSU 注入的剪贴板接口不统一，退而求其次用选区复制
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); toast('已复制'); }
+    catch (e) { toast('复制失败', true); }
+    document.body.removeChild(ta);
+  }
+
+  function toast(msg, err) {
+    var t = document.getElementById('toast') ||
+      (function () { var d = document.createElement('div'); d.id = 'toast';
+        d.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);padding:10px 20px;background:#3ecf8e;color:#04140c;border-radius:8px;z-index:99';
+        document.body.appendChild(d); return d; })();
+    t.textContent = msg;
+    setTimeout(function () { t.textContent = ''; }, 2000);
+    void err;
+  }
+
+  var on = logEnabled();
+  document.getElementById('logOn').checked = on;
+  document.getElementById('logOn').addEventListener('change', function () {
+    setLogEnabled(this.checked);
+    render();
+  });
+  document.getElementById('clear').addEventListener('click', function () {
+    clearLogs();
+    render();
+  });
+  document.getElementById('copy').addEventListener('click', copyAll);
+
+  render();
+})();
+</script>
+</body>
+</html>

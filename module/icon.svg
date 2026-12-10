@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <!-- 背景：深色圆角方块，与 WebUI 主题一致 -->
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="#12141a" stroke="#2a2e39" stroke-width="2"/>
+
+  <!-- 左：松散的内存页 -->
+  <rect x="16" y="32" width="36" height="14" rx="4" fill="#5b8cff"/>
+  <rect x="16" y="57" width="36" height="14" rx="4" fill="#5b8cff" opacity="0.75"/>
+  <rect x="16" y="82" width="36" height="14" rx="4" fill="#5b8cff" opacity="0.5"/>
+
+  <!-- 中：单条压缩箭头 -->
+  <g stroke="#8b91a1" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <path d="M60 64 H76 M76 64 L66 54 M76 64 L66 74"/>
+  </g>
+
+  <!-- 右：致密压缩块 -->
+  <rect x="86" y="46" width="26" height="11" rx="3" fill="#3ecf8e"/>
+  <rect x="86" y="59" width="26" height="11" rx="3" fill="#3ecf8e"/>
+  <rect x="86" y="72" width="26" height="11" rx="3" fill="#3ecf8e"/>
+</svg>

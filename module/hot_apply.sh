@@ -8,17 +8,15 @@
 #   3. 算法不符且 swap 未启用时才切换；swap 在用就留给下次开机
 
 MODDIR=${0%/*}
-CONF="$MODDIR/config.conf"
+[ -d "$MODDIR" ] || MODDIR=.
+M=$MODDIR
+. "$M/lib.sh"
 LOG="$MODDIR/hot_apply.log"
-log() { echo "$(date '+%m-%d %H:%M:%S') $*" >> "$LOG"; }
-
-conf_get() {
-    [ -f "$CONF" ] || return 1
-    sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$CONF" \
-        | tail -n 1 | tr -d ' \r'
-}
 
 log "=== hot apply ==="
+
+# swapfile 对齐（与 zram 互相独立）
+[ -f "$MODDIR/apply_swapfile.sh" ] && sh "$MODDIR/apply_swapfile.sh" auto 2>>"$LOG"
 
 for m in lz4k lz4kd lz4k_oplus; do
     if [ -f "$MODDIR/ko/$m.ko" ]; then
@@ -30,8 +28,7 @@ done
 # 关闭虚拟内存
 if [ "$(conf_get zram_disabled)" = "1" ]; then
     log "zram_disabled=1, tearing down zram"
-    if [ -x /system/bin/swapoff ]; then SWAPOFF=/system/bin/swapoff
-    else SWAPOFF=/vendor/bin/swapoff; fi
+    init_swap_tools
     n=0
     while [ $n -lt 12 ] && grep -q zram0 /proc/swaps; do
         $SWAPOFF /dev/block/zram0 >>"$LOG" 2>&1 && break
