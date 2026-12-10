@@ -343,3 +343,21 @@ mkswap → swapon -p 32758`。本模块**不重复这些动作**：
 
 早期版本在 `service.sh` 里自己 `swapon -p 32758`，结果 `service.sh` 环境里解析到的是
 BusyBox 的 `swapon`，不认识 `-p`，重试 10 次全失败，导致开机后 swap 未启用。
+
+## 致谢
+
+本模块站在这些项目之上，感谢原作者们的无私工作：
+
+- [misaka5202/zram-lkm](https://github.com/misaka5202/zram-lkm) ——
+  lz4k / lz4kd / lz4k_oplus 算法模块的源头，本项目的构建方式也沿用其 CI 思路
+- [f2fs-tools](https://git.kernel.org/pub/scm/linux/kernel/git/jaegeuk/f2fs-tools.git/)
+  （Jaegeuk Kim 与 f2fs 社区）—— swapfile 创建依赖的 `f2fs_io` 来自这里
+- [ylarod/ddk-min](https://github.com/ylarod/ddk-min) ——
+  开箱即用的 GKI DDK 编译镜像
+- [KernelSU](https://github.com/tiann/KernelSU) 及 Nova 分支 ——
+  模块框架与 WebUI 运行环境
+- Scene 工具箱的 swap-controller 模块 —— swapfile 管理思路的参考实现
+
+另有华为 / OPPO 在自家内核中的 zram 算法实现（lz4k 系列的最初来源）与
+[f2fs swapfile 推荐姿势](https://android.googlesource.com/kernel/common-patches/+/f9499d470db1077bdae67dabe7d4476da44663be/android-mainline/FROMLIST-f2fs-avoid-swapon-failure-by-giving-a-warning-first.patch)
+的内核补丁作者（Jaegeuk Kim、Chao Yu）。
