@@ -10,21 +10,13 @@
 # 压缩算法。可选 lz4kd / lz4k / lz4k_oplus / lz4 / lzo-rle / lzo / zstd
 comp_algorithm=lz4kd
 
-# 容量，单位 GB。
-#   0     系统默认，即 RAM 的一半（本机 11GB -> 5.5GB）
-#   2-24  指定的 GB 数，超过 24 按 24 处理（与系统 init 脚本一致）
+# 容量，单位 GB，0-24 的连续整数。
+#   0     系统默认（本机 11GB -> RAM 的一半 5.5GB）
+#   1-24  指定的 GB 数，超过 24 按 24 处理（与系统 init 脚本一致）
 #   留空  不写进 persist.sys.extramdisksize，完全交给系统
 #
 # 关闭虚拟内存时这个值不会被清掉，重新打开会恢复到这里记着的容量。
 zram_size=6
-
-# WebUI 显示的容量档位，逗号分隔，0 表示系统默认。
-# 手动按本机物理内存填，只在档位里出现的大小可选。
-# 本机 XQ-DQ72 是 11GB，系统默认 zram 为 5.632GB（RAM/2）。
-#
-# 别填超过物理内存的值：zram 的 disksize 只是虚拟块设备容量，内核写多大都接受，
-# 但压缩后要占真实 RAM（lz4kd 实测约 2.7x），容量过大压缩后仍可能撑满内存触发 OOM。
-zram_size_choices=0,2,4,6,8,10
 
 # 1 = 关闭虚拟内存，0 = 正常启用。
 # 关闭只在本模块内生效：persist.sys.extramdisksize 保持系统看得懂的值不动，

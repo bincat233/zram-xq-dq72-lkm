@@ -78,10 +78,14 @@
     </label>
   </div>
   <div class="value" id="vram">—</div>
-  <div class="chips" id="sizeChips"></div>
+  <div style="display:flex;align-items:center;gap:10px;margin-top:12px">
+    <button id="zramDefault" class="btn ghost" style="visibility:hidden;padding:8px 14px">恢复默认</button>
+    <input type="range" id="zramRange" class="fill-slider" min="0" max="24" step="1" value="0"
+           style="flex:1">
+  </div>
   <div class="hint">
-    写入 <span class="mono">persist.sys.extramdisksize</span>，系统开机脚本按此重建 zram。
-    关闭后容量会被记住，重新打开时自动恢复。
+    0 = 系统默认（RAM 的一半）。写入 <span class="mono">persist.sys.extramdisksize</span>，
+    系统开机脚本按此重建 zram。关闭后容量会被记住，重新打开时自动恢复。
   </div>
 </div>
 
@@ -145,13 +149,6 @@
     { id: 'lzo',        name: 'lzo',        note: '内核自带' },
     { id: 'zstd',       name: 'zstd',       note: '内核自带 · 高压缩率' }
   ];
-
-
-  // 容量档位由 customize.sh 在安装时按本机物理内存算好，写进 config.conf
-  // 的 zram_size_choices（只列 <= RAM 的值）。这里只负责读，不在前端算。
-  // 配置里没有这个键时退回一组保守值。
-  var DEFAULT_SIZES = [0, 2, 4, 6, 8];
-  var SIZES = DEFAULT_SIZES.slice();
 
   var selected = null;      // 选中的算法
   var selSize = null;       // 选中的容量 GB
@@ -223,43 +220,17 @@
     });
   }
 
-  // 系统默认档（zram_size=0）实际会建成 RAM/2，这里按同一算法算出来，
-  // 让"默认"按钮直接标出真实容量，避免用户不知道选了多少。
   var ramTotalGB = null;
-  function defaultSizeLabel() {
-    if (!ramTotalGB) return '默认';
-    var mb = Math.floor(ramTotalGB * 1024 / 2);
-    return '默认 ' + (mb / 1024).toFixed(1) + 'G';
-  }
 
-  // 渲染容量档位。0 显示为"默认"，其余显示为 n GB。
-  function renderSizes(current) {
-    var box = document.getElementById('sizeChips');
-    box.innerHTML = '';
-    SIZES.forEach(function (gb) {
-      var el = document.createElement('div');
-      el.className = 'chip' + (String(gb) === String(current) ? ' on' : '');
-      el.textContent = (gb === 0) ? defaultSizeLabel() : (gb + ' GB');
-      el.addEventListener('click', function () {
-        selSize = String(gb);
-        zrDirty = true;
-        Array.prototype.forEach.call(box.children, function (c) {
-          c.classList.remove('on');
-        });
-        el.classList.add('on');
-        updateVramText();
-      });
-      box.appendChild(el);
-    });
-  }
-
-  // 从 config.conf 的 zram_size_choices 读档位，形如 "0,2,4,6,8,10"
-  function applySizeChoices(raw) {
-    var list = String(raw || '').split(',')
-      .map(function (s) { return s.trim(); })
-      .filter(function (s) { return /^\d+$/.test(s); });
-    if (!list.length) return;
-    SIZES = list.map(function (s) { return Number(s); });
+  // 容量：连续整数（GB），0 = 系统默认（RAM 的一半）。
+  // 旧版的离散档位（zram_size_choices）已废弃，配置值就是唯一真值。
+  function syncZramRange() {
+    var rng = document.getElementById('zramRange');
+    var v = (selSize === null || selSize === undefined) ? 0 : Number(selSize);
+    rng.value = v;
+    rng.style.setProperty('--p', (v / 24 * 100) + '%');
+    document.getElementById('zramDefault').style.visibility =
+      v === 0 ? 'hidden' : 'visible';
   }
 
   function updateVramText() {
@@ -296,8 +267,9 @@
   // 同步开关与档位的可用状态
   function syncSwitch() {
     document.getElementById('vramOn').checked = !wantDisabled;
-    document.getElementById('sizeChips').classList
-      .toggle('off', wantDisabled);
+    document.getElementById('zramRange').disabled = wantDisabled;
+    document.getElementById('zramRange').style.opacity = wantDisabled ? .4 : 1;
+    syncZramRange();
     updateVramText();
   }
 
@@ -354,10 +326,8 @@
         ramTotalGB = Number(m[1]) / 1048576;
         document.getElementById('ramtotal').textContent =
           ramTotalGB.toFixed(1) + ' GB';
-        // "默认"档的标签依赖 RAM，meminfo 晚于 config.conf 回来时补刷一次
-        if (document.getElementById('sizeChips').children.length) {
-          renderSizes(selSize);
-        }
+        // "默认"标签依赖 RAM，meminfo 晚到时补刷一次文案
+        updateVramText();
       }
       tick();
     });
@@ -370,7 +340,6 @@
     // 单看属性分不清"关闭"和"设成默认"，所以以配置文件为准。
     query('cat ' + MOD + '/config.conf', function (out) {
       var c = parseConf(out);
-      applySizeChoices(c.zram_size_choices);
       wantDisabled = (c.zram_disabled === '1');
       selSize = (c.zram_size === undefined || c.zram_size === '')
         ? '0' : c.zram_size;
@@ -379,7 +348,6 @@
       if (c.swapfile_prio !== undefined && c.swapfile_prio !== '') {
         document.getElementById('sfPrio').value = c.swapfile_prio;
       }
-      renderSizes(selSize);
       syncSwitch();
       syncSf();
       tick();
@@ -605,6 +573,24 @@
         btn.disabled = false;
         toast('保存失败：' + e.message, true);
       });
+  });
+
+  document.getElementById('zramRange').addEventListener('input', function () {
+    selSize = this.value;
+    zrDirty = true;
+    this.style.setProperty('--p', (this.value / 24 * 100) + '%');
+    document.getElementById('zramDefault').style.visibility =
+      Number(this.value) === 0 ? 'hidden' : 'visible';
+    updateVramText();
+  });
+  document.getElementById('zramDefault').addEventListener('click', function () {
+    var rng = document.getElementById('zramRange');
+    rng.value = 0;
+    rng.style.setProperty('--p', '0%');
+    selSize = '0';
+    zrDirty = true;
+    this.style.visibility = 'hidden';
+    updateVramText();
   });
 
   document.getElementById('sfOn').addEventListener('change', function () {
