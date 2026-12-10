@@ -6,6 +6,35 @@
 
 设备：Sony Xperia 1 V（XQ-DQ72），内核 KMI `android13-5.15`。
 
+## 预期环境与兼容范围
+
+**一等支持**（完整功能、实机验证）：
+
+- Sony Xperia 1 V（XQ-DQ72）原厂系统 Android 13-15（KMI `android13-5.15`，
+  GKI 保证同 KMI 升级后 .ko 仍可加载）
+- [Sun_Dream 的 Android 17 移植包](https://www.coolapk.com/)（Xperia 1 VIII 移植），
+  兼容细节见上一节
+
+**二等支持**（核心功能可用，算法模块可能降级，未实机验证）：
+
+- Sony Xperia 5 V（XQ-DC72）：同代骁龙 8 Gen 2、同 KMI `android13-5.15`，
+  原厂系统预期与 1 V 等价（推断，欢迎反馈）
+- 上述机型的 LineageOS 等第三方 ROM：zram 由 fs_mgr 按 `fstab.zram`
+  （RAM 的 50%，自带 512MB writeback backing）建立，本模块的属性投递无效。
+  service.sh 会**接管式重建**：检测到 fs_mgr zram（prio ≤ 0）后按本模块配置
+  重建（swapoff → reset → 算法 → 容量 → swapon -p 32758）；未配置容量时
+  保留 fstab 的 50%。算法能否换回 lz4k 系取决于 .ko 与 Lineage 内核的
+  vermagic/CRC 兼容性，不行则回退到内核自带算法；swapfile、内核 VM 参数、
+  lmkd 配置、时序采集不受影响
+
+**不承诺**：其他机型、其他 KMI、非 QCOM 的索尼机型（MTK 开机脚本体系不同）。
+
+判定标准很简单：`uname -r` 含 `android13-5.15` 则 .ko 可加载；存在
+`init.qcom.post_boot.sh` 或 `init.ramextend.sh` 则容量管理可用；都缺则模块
+自动降级为「swapfile + VM 调优 + lmkd + 采集」。
+
+---
+
 ## 为什么需要这个项目
 
 上游 [misaka5202/zram-lkm](https://github.com/misaka5202/zram-lkm) 提供了 7 个 zram 扩展算法模块，
@@ -53,8 +82,7 @@
 | 键 | 说明 |
 |---|---|
 | `comp_algorithm` | 压缩算法，默认 `lz4kd` |
-| `zram_size` | 容量，GB。`0` = 系统默认（RAM 的一半）；`2`-`24` 为具体值 |
-| `zram_size_choices` | WebUI 显示的档位，逗号分隔，**只有列出的值可选**。装之前按本机内存手填 |
+| `zram_size` | 容量，GB。连续整数：`0` = 系统默认（RAM 的一半），`1`-`24` 为具体值 |
 | `zram_disabled` | `1` = 关闭虚拟内存 |
 | `swappiness` 等 8 项 | 内核 VM 参数，见文件内注释 |
 
@@ -67,20 +95,15 @@
 > ksud 会先清空模块目录再解压，所以**重装会以模板为准**。模块尚未发布，
 > 暂时不做配置保留；改过的值请在重装前自行备份 `config.conf`。
 
-### 档位为什么要手填
+### 容量的上限
 
 zram 的 `disksize` 是虚拟块设备容量，**内核写多大都接受**（实测 32GB 也能写进去）。
 但它压缩后要占真实内存，lz4kd 实测约 2.7x，所以容量超过物理内存时，
 压缩后仍可能把 RAM 撑满触发 OOM。
 
-系统 `init.qcom.post_boot.sh` 自己的上限是 24GB，但那是给大内存机器准备的。
-所以档位按本机内存手填，只在 `zram_size_choices` 里出现的大小可选：
-
-```sh
-zram_size_choices=0,2,4,6,8,10      # 11GB 机型（XQ-DQ72）
-```
-
-`0` 表示系统默认，即 RAM 的一半（本机 5.632GB），UI 上直接显示算出来的值。
+容量上限按物理内存自行把握：模块与系统脚本一致，上限 24GB；
+WebUI 用 0-24 的连续滑条（0 = 系统默认，即 RAM 的一半，UI 直接显示算出来的值）。
+旧版的 `zram_size_choices` 离散档位已废弃。
 
 ### `apply_zram.sh`
 
@@ -335,33 +358,6 @@ mkswap → swapon -p 32758`。本模块**不重复这些动作**：
   系统随后重建 zram 时会沿用
 - `service.sh` 晚于系统脚本，只做两件事：`zram_disabled=1` 时拆掉系统建好的 zram；
   算法不符且 swap 未启用时纠正
-
-### 预期环境与兼容范围
-
-**一等支持**（完整功能、实机验证）：
-
-- Sony Xperia 1 V（XQ-DQ72）原厂系统 Android 13-15（KMI `android13-5.15`，
-  GKI 保证同 KMI 升级后 .ko 仍可加载）
-- [Sun_Dream 的 Android 17 移植包](https://www.coolapk.com/)（Xperia 1 VIII 移植），
-  兼容细节见上一节
-
-**二等支持**（核心功能可用，算法模块可能降级，未实机验证）：
-
-- Sony Xperia 5 V（XQ-DC72）：同代骁龙 8 Gen 2、同 KMI `android13-5.15`，
-  原厂系统预期与 1 V 等价（推断，欢迎反馈）
-- 上述机型的 LineageOS 等第三方 ROM：zram 由 fs_mgr 按 `fstab.zram`
-  （RAM 的 50%，自带 512MB writeback backing）建立，本模块的属性投递无效。
-  service.sh 会**接管式重建**：检测到 fs_mgr zram（prio ≤ 0）后按本模块配置
-  重建（swapoff → reset → 算法 → 容量 → swapon -p 32758）；未配置容量时
-  保留 fstab 的 50%。算法能否换回 lz4k 系取决于 .ko 与 Lineage 内核的
-  vermagic/CRC 兼容性，不行则回退到内核自带算法；swapfile、内核 VM 参数、
-  lmkd 配置、时序采集不受影响
-
-**不承诺**：其他机型、其他 KMI、非 QCOM 的索尼机型（MTK 开机脚本体系不同）。
-
-判定标准很简单：`uname -r` 含 `android13-5.15` 则 .ko 可加载；存在
-`init.qcom.post_boot.sh` 或 `init.ramextend.sh` 则容量管理可用；都缺则模块
-自动降级为「swapfile + VM 调优 + lmkd + 采集」。
 
 「关闭虚拟内存」是唯一需要在本模块内绕一圈的状态：`persist.sys.extramdisksize`
 
