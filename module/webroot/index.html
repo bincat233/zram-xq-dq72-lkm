@@ -42,6 +42,11 @@
 
 <h1>概览</h1>
 
+<div class="warnbox" id="conflictWarn" style="display:none">
+  检测到 Scene swap-controller 在装且启用：它与本模块都会在开机时管理 zram，
+  后执行的生效，结果不可预测。建议二选一（停用其中一方的模块）。
+</div>
+
 <div class="card">
   <div class="label-row">
     <span class="label">当前算法</span>
@@ -333,7 +338,7 @@
 
   // 统一加载：可同时用于首次进入与刷新
   function loadAll(done) {
-    var pending = 6;
+    var pending = 7;
     function tick() {
       if (--pending <= 0 && done) done();
     }
@@ -379,8 +384,7 @@
       syncSf();
       tick();
     });
-    query('grep swap.img /proc/swaps', function (out) {
-      var line = (out || '').split('\n').filter(function (l) {
+    query('grep swap.img /proc/swaps', function (out) {      var line = (out || '').split('\n').filter(function (l) {
         return l.indexOf('/data/swap.img') !== -1;
       })[0];
       var el = document.getElementById('sfActual');
@@ -405,6 +409,14 @@
       syncSf();
       tick();
     });
+    // Scene swap-controller 共存检测：在装且启用则警告
+    query('[ -d /data/adb/modules/scene_swap_controller ] && '
+          + '[ ! -f /data/adb/modules/scene_swap_controller/disable ] && echo conflict',
+      function (out) {
+        document.getElementById('conflictWarn').style.display =
+          (out || '').indexOf('conflict') !== -1 ? 'block' : 'none';
+        tick();
+      });
   }
 
   function reload() {
